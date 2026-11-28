@@ -174,8 +174,11 @@ submap, with the estimate used and whether it was used.
 
 The same safety rules as ``--piecewise`` apply, per submap:
 
-- a submap without a reliable sigma, or with one above ``--max-window-sigma-deg``, is not used: it follows its
-  neighbors in the graph;
+- a submap without a reliable sigma, or with one above ``--max-window-sigma-deg``, is not used: it takes the estimate
+  of the whole map (the normals of all submaps, walls and floors, with the same checks), so that where no submap tells
+  otherwise the correction tends to that of the whole map, rather than a few submaps setting it for all of it. Only if
+  the whole map gives no vertical reference either does it follow its neighbors in the graph. When every submap is
+  used, this changes nothing;
 - the map is refused when a used submap needs more than ``--max-correction-deg``, or when the walls contradict the
   floors in four or more of every five keyframes (counted by the submaps they belong to);
 - a submap whose walls contradict its floors (stairs, a ramp) is estimated from its walls alone;
@@ -183,7 +186,12 @@ The same safety rules as ``--piecewise`` apply, per submap:
   ``--min-significance`` (default 2) sigmas from vertical, each with its own covariance plus 0.1 deg for the systematic
   error of the references, nothing is leveled and the command exits with an error, as for a refusal. A tilt shared by
   the whole map adds up over its submaps, so a map tilted by a constant amount is still leveled. The whole-map mode
-  applies the same test only when ``--min-significance`` is given.
+  applies the same test only when ``--min-significance`` is given;
+- the correction must not leave the map as a whole more tilted than before: the normals of each submap, rotated by its
+  correction, are estimated together again, and if the result is at least ``--min-significance`` sigmas from vertical
+  and its tilt is larger than that of the map before, nothing is leveled and the command exits with an error. It
+  catches a correction set by a few submaps that the rest of the map does not support. ``--min-significance 0``
+  disables it too.
 
 Walls are checked against floors. Where the walls alone and the floors alone give :math:`u` more than
 ``--max-walls-flats-deg`` apart (default 2), they contradict each other: one of the two references is not plumb or
