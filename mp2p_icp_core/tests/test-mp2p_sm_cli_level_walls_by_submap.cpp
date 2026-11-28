@@ -51,10 +51,14 @@ constexpr double Z_LOW  = 1.2;  // sensor height, lower storey
 constexpr double Z_HIGH = 4.0;  // sensor height, upper storey
 constexpr double SLAB   = 2.6;  // lower ceiling; the upper floor is 0.1 m above
 
+constexpr double WAVE           = 0.10;  // ripple of the upper floor [m]
+constexpr auto   WAVE_MAX_SIGMA = "0.1";  // between the sigmas of plain and rippled rooms [deg]
+
 using Pts = std::vector<mrpt::math::TPoint3D>;
 
-// Surfaces of an axis-aligned box, every 10 cm
-Pts room(double z0, double z1, double y0 = 0.0, double y1 = 6.0)
+// Surfaces of an axis-aligned box, every 10 cm. `wave` [m] ripples the floor
+// and ceiling along x (4 m period): level on average, but noisy as a reference.
+Pts room(double z0, double z1, double y0 = 0.0, double y1 = 6.0, double wave = 0.0)
 {
     constexpr double step = 0.1;
     constexpr double sx   = 10.0;
@@ -63,8 +67,9 @@ Pts room(double z0, double z1, double y0 = 0.0, double y1 = 6.0)
     {
         for (double y = y0; y <= y1 + 1e-9; y += step)
         {
-            pts.emplace_back(x, y, z0);
-            pts.emplace_back(x, y, z1);
+            const double dz = wave * std::sin(mrpt::DEG2RAD(360.0) * x / 4.0);
+            pts.emplace_back(x, y, z0 + dz);
+            pts.emplace_back(x, y, z1 + dz);
         }
     }
     for (double z = z0 + step; z < z1 - 1e-9; z += step)
@@ -142,20 +147,21 @@ mrpt::poses::CPose3D truePose(double t)
     return mrpt::poses::CPose3D::FromXYZYawPitchRoll(p.x, p.y, p.z, yw, 0.0, 0.0);
 }
 
-// The map's tilt error depends on the storey (place), blended on the stairs
-mrpt::poses::CPose3D tiltAt(double z)
+// The map's tilt error depends on the storey (place), blended on the stairs.
+// With `upperLevel`, the upper storey has none.
+mrpt::poses::CPose3D tiltAt(double z, bool upperLevel)
 {
     const double f     = std::clamp((z - Z_LOW) / (Z_HIGH - Z_LOW), 0.0, 1.0);
-    const double pitch = (1.0 - f) * 1.5 + f * (-1.0);
-    const double roll  = (1.0 - f) * 0.5 + f * 1.2;
+    const double pitch = (1.0 - f) * 1.5 + f * (upperLevel ? 0.0 : -1.0);
+    const double roll  = (1.0 - f) * 0.5 + f * (upperLevel ? 0.0 : 1.2);
     return mrpt::poses::CPose3D::FromYawPitchRoll(0.0, mrpt::DEG2RAD(pitch), mrpt::DEG2RAD(roll));
 }
 
 // The tilted map: everything on a storey rotated about the room center
-mrpt::poses::CPose3D mapPose(const mrpt::poses::CPose3D& truth)
+mrpt::poses::CPose3D mapPose(const mrpt::poses::CPose3D& truth, bool upperLevel)
 {
     const mrpt::math::TPoint3D c(5.0, 3.0, 0.0);
-    const auto                 E = tiltAt(truth.z());
+    const auto                 E = tiltAt(truth.z(), upperLevel);
     const auto                 p = c + E.rotateVector(truth.translation() - c);
     return mrpt::poses::CPose3D::FromRotationAndTranslation(
         E.getRotationMatrix().asEigen() * truth.getRotationMatrix().asEigen(), p);
@@ -167,7 +173,7 @@ struct Path
     std::vector<mrpt::poses::CPose3D> p;
 };
 
-Path densePath(bool inMap)
+Path densePath(bool inMap, bool upperLevel = false)
 {
     Path       out;
     const auto n = static_cast<int>(DURATION / DENSE_DT);
@@ -175,7 +181,7 @@ Path densePath(bool inMap)
     {
         const double t = T0 + k * DENSE_DT;
         out.t.push_back(t);
-        out.p.push_back(inMap ? mapPose(truePose(t)) : truePose(t));
+        out.p.push_back(inMap ? mapPose(truePose(t), upperLevel) : truePose(t));
     }
     return out;
 }
@@ -237,14 +243,16 @@ Pts sloped(Pts pts, double z0, double z1, double slopeDeg)
     return pts;
 }
 
-// `timeShift` moves the keyframe stamps; without `stamps`, keyframes have none
+// `timeShift` moves the keyframe stamps; without `stamps`, keyframes have none.
+// `upperWave`: see room().
 void writeSimplemap(
     const std::string& f, const Path& mapPath, double slopeDeg = 0, bool stamps = true,
-    double timeShift = 0)
+    double timeShift = 0, double upperWave = 0)
 {
     const Pts lower = sloped(room(0.0, SLAB), 0.0, SLAB, slopeDeg);
-    const Pts upper = sloped(room(SLAB + 0.1, SLAB + 2.8), SLAB + 0.1, SLAB + 2.8, slopeDeg);
-    const Pts stair = room(0.0, SLAB + 2.8, 6.2, 8.2);
+    const Pts upper =
+        sloped(room(SLAB + 0.1, SLAB + 2.8, 0.0, 6.0, upperWave), SLAB + 0.1, SLAB + 2.8, slopeDeg);
+    const Pts              stair = room(0.0, SLAB + 2.8, 6.2, 8.2);
     mrpt::maps::CSimpleMap sm;
     for (size_t k = 0; k < mapPath.t.size(); k += KF_EVERY)
     {
@@ -319,13 +327,13 @@ std::pair<double, size_t> revisitError(const Path& leveled, const Path& truth)
 }
 
 // Largest angle between the leveled and true vertical axis of the poses on
-// either storey [deg]
-double maxTiltError(const Path& leveled, const Path& truth)
+// either storey, or only on the upper one [deg]
+double maxTiltError(const Path& leveled, const Path& truth, bool upperOnly = false)
 {
     double worst = 0;
     for (size_t i = 0; i < truth.t.size(); i++)
     {
-        if (!onStorey(truth.p[i]))
+        if (!onStorey(truth.p[i]) || (upperOnly && truth.p[i].z() < Z_HIGH - 1e-6))
         {
             continue;
         }
@@ -534,6 +542,28 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
             const double err = maxTiltError(readTum(tOut), truth);
             std::cout << mrpt::format("Constant 0.7 deg tilt: leveled to %.3f deg\n", err);
             ASSERT_LT_(err, 0.05);
+        }
+
+        // A submap without a usable up (rippled floors: a sigma above
+        // --max-window-sigma-deg) takes that of the whole map, not that of its
+        // neighbors: here the upper storey is level and the rest is tilted.
+        {
+            const auto        mapLvl = densePath(true, true);
+            const std::string smW    = dir + "/wave.simplemap";
+            const std::string pW     = dir + "/wave.yaml";
+            const std::string tIn    = dir + "/wave.tum";
+            const std::string tOut   = dir + "/wave_out.tum";
+            writeTum(tIn, mapLvl);
+            writeSimplemap(smW, mapLvl, 0, true, 0, WAVE);
+            ASSERT_EQUAL_(run("partition", smW + " " + pW), 0);
+            ASSERT_EQUAL_(
+                run("level-walls", smW + " --estimate-only --by-submap " + pW +
+                                       " --max-window-sigma-deg " + WAVE_MAX_SIGMA +
+                                       " --input-tum " + tIn + " --output-tum " + tOut),
+                0);
+            const double err = maxTiltError(readTum(tOut), truth, true);
+            std::cout << mrpt::format("Upper storey without a usable up: %.3f deg\n", err);
+            ASSERT_LT_(err, 1.0);
         }
 
         // A map that is already level is left alone, unless asked otherwise:

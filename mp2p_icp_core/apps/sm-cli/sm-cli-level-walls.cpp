@@ -845,6 +845,33 @@ int levelPiecewise(
     return 0;
 }
 
+// Up of the whole map from the normals of all its submaps, each set rotated
+// by its submap's correction if `rotations` are given. Nullopt if it cannot be
+// estimated.
+std::optional<mp2p_icp_filters::EstimateUpResult> wholeMapEstimate(
+    const std::vector<NormalsSet>& submaps, const std::vector<mrpt::poses::CPose3D>* rotations)
+{
+    std::vector<mrpt::math::TVector3D> normals;
+    std::vector<mrpt::math::TPoint3Df> points;
+    for (size_t s = 0; s < submaps.size(); s++)
+    {
+        for (const auto& n : submaps[s].normals)
+        {
+            normals.push_back(rotations ? (*rotations)[s].rotateVector(n) : n);
+        }
+        points.insert(points.end(), submaps[s].points.begin(), submaps[s].points.end());
+    }
+    try
+    {
+        return mp2p_icp_filters::estimate_up_from_normals(normals, estimateParams(), &points);
+    }
+    catch (const std::exception& e)
+    {
+        std::cout << "Whole map: could not estimate: " << mrpt::exception_to_str(e) << "\n";
+        return std::nullopt;
+    }
+}
+
 // --by-submap: a correction per submap of a partition (`sm-cli partition`),
 // blended where submaps overlap, with positions solved on the graph of
 // consecutive keyframes and links between keyframes of the same place.
@@ -878,6 +905,7 @@ int levelBySubmap(
     std::vector<std::optional<mp2p_icp_filters::SubmapUp>> ups(groups.size());
     std::vector<WindowEstimate> original;  // walls and floors, for the scene rule
     std::vector<size_t>         weights;  // keyframes of each submap
+    std::vector<NormalsSet>     submapNormals(groups.size());  // for the whole map
     size_t                      used    = 0;
     double                      maxTilt = 0;
     for (size_t s = 0; s < groups.size(); s++)
@@ -954,6 +982,7 @@ int levelBySubmap(
         }
         w.est = est;  // what was used, for --windows-out
         submaps.push_back(std::move(w));
+        submapNormals[s] = std::move(normals);
     }
     writeWindowsOut(submaps);
 
@@ -999,6 +1028,49 @@ int levelBySubmap(
         }
     }
 
+    // The whole map, walls and floors, as plain level-walls estimates it. A
+    // submap without a usable up of its own takes that one rather than its
+    // neighbors': where no submap tells otherwise, the result tends to the
+    // whole map's, instead of a few submaps setting it for all of the map.
+    std::cout << "\nWhole map (the normals of all submaps):\n";
+    const auto whole = wholeMapEstimate(submapNormals, nullptr);
+    if (whole)
+    {
+        printEstimate(*whole);
+    }
+    const bool wholeIsReference = whole && !whole->walls_contradict_flats;
+    if (wholeIsReference && used < groups.size())
+    {
+        const auto sigmas = whole->up_sigmas_deg();
+        if (cli->arg_cluster_size > 0 && !whole->cov_reliable)
+        {
+            std::cout << "Not used for the other submaps: too few groups of normals.\n";
+        }
+        else if (std::max(sigmas[0], sigmas[1]) > cli->arg_max_window_sigma)
+        {
+            std::cout << "Not used for the other submaps: sigma above --max-window-sigma-deg.\n";
+        }
+        else
+        {
+            size_t taken = 0;
+            for (size_t s = 0; s < groups.size(); s++)
+            {
+                if (!ups[s] && !groups[s].empty())
+                {
+                    ups[s] = mp2p_icp_filters::SubmapUp{whole->up, whole->up_cov};
+                    taken++;
+                }
+            }
+            std::cout << mrpt::format(
+                "%zu submaps without a usable up take that of the whole map.\n", taken);
+        }
+    }
+    else if (!wholeIsReference)
+    {
+        std::cout << "The whole map gives no vertical reference: submaps without a usable up "
+                     "follow their neighbors.\n";
+    }
+
     std::vector<mrpt::poses::CPose3D> poses;
     std::vector<mrpt::math::TPoint3D> positions;
     poses.reserve(sm.size());
@@ -1034,6 +1106,45 @@ int levelBySubmap(
                 tilts.back(), cli->arg_max_correction_deg);
             setConsoleNormalColor();
             return 1;
+        }
+    }
+    if (const double th = minSignificance(true); th > 0 && wholeIsReference)
+    {
+        // The map as a whole must not end up significantly tilted, and more
+        // than before: a correction that most of the map does not support.
+        std::vector<mrpt::poses::CPose3D> rotations(groups.size());
+        for (size_t s = 0; s < groups.size(); s++)
+        {
+            if (groups[s].empty())
+            {
+                continue;
+            }
+            mrpt::math::TVector3D mean(0, 0, 0);
+            for (const size_t k : groups[s])
+            {
+                mean += kfUps[k] * (1.0 / kfUps[k].norm());
+            }
+            rotations[s] = mp2p_icp_filters::rotation_aligning_up_to_z(mean);
+        }
+        const auto after = wholeMapEstimate(submapNormals, &rotations);
+        if (after)
+        {
+            const double before = significance(whole->up, whole->up_cov);
+            const double sig    = significance(after->up, after->up_cov);
+            std::cout << mrpt::format(
+                "Whole map: tilt %.3f deg (%.2f sigma) before, %.3f deg (%.2f sigma) after\n",
+                whole->tilt_deg(), before, after->tilt_deg(), sig);
+            if (sig >= th && sig > before)
+            {
+                setConsoleErrorColor();
+                std::cerr << mrpt::format(
+                    "Error: leveled by submap, the whole map would be more tilted than before "
+                    "(%.2f sigma, --min-significance %.2f): the submaps that set the correction "
+                    "do not represent the map. Nothing was leveled.\n",
+                    sig, th);
+                setConsoleNormalColor();
+                return 1;
+            }
         }
     }
     const auto links = mp2p_icp_filters::keyframe_place_links(
