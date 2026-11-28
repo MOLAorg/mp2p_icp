@@ -179,7 +179,7 @@ struct cli_flags
             "level-walls: level only if an up estimate (a submap, or all of them together) is at "
             "least this many sigmas from vertical, counting a 0.1 deg systematic error of the "
             "references; with --by-submap, also refuse a correction that leaves the whole map "
-            "that far from vertical and more tilted than before; 0 disables (default: 2 with "
+            "more tilted than before (by over 0.1 deg); 0 disables both (default: 2 with "
             "--by-submap, 0 otherwise)");
         cmd.add_option(
             "--up-step-sigma-deg", arg_up_step_sigma,
