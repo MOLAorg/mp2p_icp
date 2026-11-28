@@ -872,6 +872,83 @@ std::optional<mp2p_icp_filters::EstimateUpResult> wholeMapEstimate(
     }
 }
 
+// How strongly the up field ties submaps together, against what each one
+// measures: the shared content between two submaps as the sigma of the
+// change of up between them, were each one a rigid block (the stiffness of
+// keyframe_ups_from_submaps(), consecutive links included), and the sigma of
+// each submap's own estimate with the field's floor. Smaller is stiffer.
+void printSubmapTies(
+    const mp2p_icp_filters::SimplemapPartition&                   part,
+    const std::vector<std::optional<mp2p_icp_filters::SubmapUp>>& ups,
+    const std::vector<bool>& fromWholeMap, const mp2p_icp_filters::UpFieldParams& params)
+{
+    const size_t          nSub  = ups.size();
+    std::vector<uint32_t> sizes = part.node_voxels;
+    if (sizes.size() != part.node_submap.size() || nSub < 2)
+    {
+        return;
+    }
+    std::sort(sizes.begin(), sizes.end());
+    const double refVoxels = std::max<double>(1.0, sizes.empty() ? 1.0 : sizes[sizes.size() / 2]);
+    std::map<std::pair<uint32_t, uint32_t>, double> ties;
+    std::vector<double>                             total(nSub, 0.0);
+    const auto                                      add = [&](uint32_t a, uint32_t b, double w)
+    {
+        if (a == b || a >= nSub || b >= nSub)
+        {
+            return;
+        }
+        ties[{std::min(a, b), std::max(a, b)}] += w;
+        total[a] += w;
+        total[b] += w;
+    };
+    for (const auto& e : part.node_edges)
+    {
+        const double sizeSum = static_cast<double>(part.node_voxels[e.i]) + part.node_voxels[e.j];
+        add(part.node_submap[e.i], part.node_submap[e.j], e.w * sizeSum / (1.0 + e.w) / refVoxels);
+    }
+    for (size_t n = 0; n + 1 < part.node_submap.size(); n++)
+    {
+        add(part.node_submap[n], part.node_submap[n + 1], 0.01);
+    }
+    const auto asSigma = [&](double w) { return params.step_sigma_deg / std::sqrt(w); };
+
+    std::cout << "Submap ties (sigma of the change of up between submaps; smaller is stiffer):\n";
+    for (size_t s = 0; s < nSub; s++)
+    {
+        std::string own = "no estimate";
+        if (ups[s])
+        {
+            const auto&  c  = ups[s]->cov;
+            const double f2 = mrpt::square(params.min_sigma_deg);
+            const double sx = std::sqrt(mrpt::square(mrpt::RAD2DEG(std::sqrt(c(0, 0)))) + f2);
+            const double sy = std::sqrt(mrpt::square(mrpt::RAD2DEG(std::sqrt(c(1, 1)))) + f2);
+            own             = mrpt::format(
+                            "%s %.3f / %.3f deg", fromWholeMap[s] ? "whole-map estimate" : "own estimate", sx,
+                            sy);
+        }
+        std::cout << mrpt::format("  submap %zu: %s", s + 1, own.c_str());
+        if (total[s] > 0)
+        {
+            std::cout << mrpt::format(", tied to the rest at %.3f deg", asSigma(total[s]));
+        }
+        std::cout << "\n";
+    }
+    std::vector<std::pair<double, std::pair<uint32_t, uint32_t>>> sorted;
+    for (const auto& [k, w] : ties)
+    {
+        sorted.emplace_back(w, k);
+    }
+    std::sort(sorted.rbegin(), sorted.rend());
+    constexpr size_t MAX_PAIRS = 20;
+    for (size_t i = 0; i < sorted.size() && i < MAX_PAIRS; i++)
+    {
+        const auto& [w, k] = sorted[i];
+        std::cout << mrpt::format(
+            "  submaps %u-%u: %.3f deg\n", k.first + 1, k.second + 1, asSigma(w));
+    }
+}
+
 // --by-submap: a correction per submap of a partition (`sm-cli partition`),
 // blended where submaps overlap, with positions solved on the graph of
 // consecutive keyframes and links between keyframes of the same place.
@@ -1038,7 +1115,8 @@ int levelBySubmap(
     {
         printEstimate(*whole);
     }
-    const bool wholeIsReference = whole && !whole->walls_contradict_flats;
+    const bool        wholeIsReference = whole && !whole->walls_contradict_flats;
+    std::vector<bool> fromWholeMap(groups.size(), false);
     if (wholeIsReference && used < groups.size())
     {
         const auto sigmas = whole->up_sigmas_deg();
@@ -1057,7 +1135,8 @@ int levelBySubmap(
             {
                 if (!ups[s] && !groups[s].empty())
                 {
-                    ups[s] = mp2p_icp_filters::SubmapUp{whole->up, whole->up_cov};
+                    ups[s]          = mp2p_icp_filters::SubmapUp{whole->up, whole->up_cov};
+                    fromWholeMap[s] = true;
                     taken++;
                 }
             }
@@ -1084,8 +1163,9 @@ int levelBySubmap(
 
     mp2p_icp_filters::UpFieldParams upParams;
     upParams.step_sigma_deg = cli->arg_up_step_sigma;
-    const auto   kfUps      = mp2p_icp_filters::keyframe_ups_from_submaps(part, ups, upParams);
-    const double tField     = mrpt::Clock::nowDouble();
+    printSubmapTies(part, ups, fromWholeMap, upParams);
+    const auto   kfUps  = mp2p_icp_filters::keyframe_ups_from_submaps(part, ups, upParams);
+    const double tField = mrpt::Clock::nowDouble();
     {
         std::vector<double> tilts;
         tilts.reserve(kfUps.size());
