@@ -845,24 +845,16 @@ int levelPiecewise(
     return 0;
 }
 
-// Up of the whole map from the normals of all its submaps, each set rotated
-// by its submap's correction if `rotations` are given. Nullopt if it cannot be
-// estimated.
+// Up of a whole simple-map, as plain level-walls estimates it. Nullopt if it
+// cannot be estimated.
 std::optional<mp2p_icp_filters::EstimateUpResult> wholeMapEstimate(
-    const std::vector<NormalsSet>& submaps, const std::vector<mrpt::poses::CPose3D>* rotations)
+    const mrpt::maps::CSimpleMap& sm, const mrpt::containers::yaml& pipeline)
 {
-    std::vector<mrpt::math::TVector3D> normals;
-    std::vector<mrpt::math::TPoint3Df> points;
-    for (size_t s = 0; s < submaps.size(); s++)
-    {
-        for (const auto& n : submaps[s].normals)
-        {
-            normals.push_back(rotations ? (*rotations)[s].rotateVector(n) : n);
-        }
-        points.insert(points.end(), submaps[s].points.begin(), submaps[s].points.end());
-    }
     try
     {
+        const auto                         pc = buildAnalysisCloud(sm, pipeline, 0, sm.size() - 1);
+        std::vector<mrpt::math::TPoint3Df> points;
+        const auto                         normals = normalsFromCloud(*pc, &points);
         return mp2p_icp_filters::estimate_up_from_normals(normals, estimateParams(), &points);
     }
     catch (const std::exception& e)
@@ -982,7 +974,6 @@ int levelBySubmap(
     std::vector<std::optional<mp2p_icp_filters::SubmapUp>> ups(groups.size());
     std::vector<WindowEstimate> original;  // walls and floors, for the scene rule
     std::vector<size_t>         weights;  // keyframes of each submap
-    std::vector<NormalsSet>     submapNormals(groups.size());  // for the whole map
     size_t                      used    = 0;
     double                      maxTilt = 0;
     for (size_t s = 0; s < groups.size(); s++)
@@ -1059,7 +1050,6 @@ int levelBySubmap(
         }
         w.est = est;  // what was used, for --windows-out
         submaps.push_back(std::move(w));
-        submapNormals[s] = std::move(normals);
     }
     writeWindowsOut(submaps);
 
@@ -1109,8 +1099,10 @@ int levelBySubmap(
     // submap without a usable up of its own takes that one rather than its
     // neighbors': where no submap tells otherwise, the result tends to the
     // whole map's, instead of a few submaps setting it for all of the map.
-    std::cout << "\nWhole map (the normals of all submaps):\n";
-    const auto whole = wholeMapEstimate(submapNormals, nullptr);
+    std::cout << "\nWhole map:\n";
+    const double tWhole0 = mrpt::Clock::nowDouble();
+    const auto   whole   = wholeMapEstimate(sm, pipeline);
+    const double tWhole  = mrpt::Clock::nowDouble() - tWhole0;
     if (whole)
     {
         printEstimate(*whole);
@@ -1119,14 +1111,11 @@ int levelBySubmap(
     std::vector<bool> fromWholeMap(groups.size(), false);
     if (wholeIsReference && used < groups.size())
     {
-        const auto sigmas = whole->up_sigmas_deg();
+        // As the whole-map command, no --max-window-sigma-deg: its covariance
+        // weighs it in the field
         if (cli->arg_cluster_size > 0 && !whole->cov_reliable)
         {
             std::cout << "Not used for the other submaps: too few groups of normals.\n";
-        }
-        else if (std::max(sigmas[0], sigmas[1]) > cli->arg_max_window_sigma)
-        {
-            std::cout << "Not used for the other submaps: sigma above --max-window-sigma-deg.\n";
         }
         else
         {
@@ -1188,52 +1177,14 @@ int levelBySubmap(
             return 1;
         }
     }
-    if (const double th = minSignificance(true); th > 0 && wholeIsReference)
-    {
-        // The map as a whole must not end up significantly tilted, and more
-        // than before: a correction that most of the map does not support.
-        std::vector<mrpt::poses::CPose3D> rotations(groups.size());
-        for (size_t s = 0; s < groups.size(); s++)
-        {
-            if (groups[s].empty())
-            {
-                continue;
-            }
-            mrpt::math::TVector3D mean(0, 0, 0);
-            for (const size_t k : groups[s])
-            {
-                mean += kfUps[k] * (1.0 / kfUps[k].norm());
-            }
-            rotations[s] = mp2p_icp_filters::rotation_aligning_up_to_z(mean);
-        }
-        const auto after = wholeMapEstimate(submapNormals, &rotations);
-        if (after)
-        {
-            const double before = significance(whole->up, whole->up_cov);
-            const double sig    = significance(after->up, after->up_cov);
-            std::cout << mrpt::format(
-                "Whole map: tilt %.3f deg (%.2f sigma) before, %.3f deg (%.2f sigma) after\n",
-                whole->tilt_deg(), before, after->tilt_deg(), sig);
-            if (sig >= th && after->tilt_deg() > whole->tilt_deg())
-            {
-                setConsoleErrorColor();
-                std::cerr << mrpt::format(
-                    "Error: leveled by submap, the whole map would be more tilted than before "
-                    "(%.3f deg, %.2f sigma, --min-significance %.2f): the submaps that set the "
-                    "correction do not represent the map. Nothing was leveled.\n",
-                    after->tilt_deg(), sig, th);
-                setConsoleNormalColor();
-                return 1;
-            }
-        }
-    }
     const auto links = mp2p_icp_filters::keyframe_place_links(
         part, positions, cli->arg_max_link_length, cli->arg_link_weight);
     const auto   res    = mp2p_icp_filters::level_poses_by_place(poses, kfUps, links);
     const double tSolve = mrpt::Clock::nowDouble();
     std::cout << mrpt::format(
-        "Time: submap estimates %.2f s, up field %.3f s, position solve %.3f s\n",
-        tSubmaps - tStart, tField - tSubmaps, tSolve - tField);
+        "Time: submap estimates %.2f s, whole map %.2f s, up field %.3f s, position solve %.3f "
+        "s\n",
+        tSubmaps - tStart - tWhole, tWhole, tField - tSubmaps, tSolve - tField);
     std::cout << mrpt::format(
         "Position solve: %zu links; residual rms/max: consecutive %.4f/%.4f m, links "
         "%.4f/%.4f m\n",
@@ -1242,6 +1193,48 @@ int levelBySubmap(
     if (times)
     {
         printRevisitSplit(*times, poses, res.poses);
+    }
+
+    // The leveled map, keyframes with their new poses (sharing the scans)
+    mrpt::maps::CSimpleMap leveled;
+    {
+        size_t k = 0;
+        for (const auto& [pose, sf, twist] : sm)
+        {
+            mrpt::poses::CPose3DPDFGaussian g;
+            g.copyFrom(*pose);
+            // Rotate the covariance with the attitude, then place the mean:
+            g.changeCoordinatesReference(mp2p_icp_filters::rotation_aligning_up_to_z(kfUps[k]));
+            g.mean = res.poses[k];
+            leveled.insert(std::make_shared<mrpt::poses::CPose3DPDFGaussian>(g), sf, twist);
+            k++;
+        }
+    }
+    if (const double th = minSignificance(true); th > 0 && wholeIsReference)
+    {
+        // The leveled map, estimated again as a whole, must not be more tilted
+        // than before: a correction that most of the map does not support.
+        const double tAfter0 = mrpt::Clock::nowDouble();
+        const auto   after   = wholeMapEstimate(leveled, pipeline);
+        if (after)
+        {
+            std::cout << mrpt::format(
+                "Whole map: tilt %.3f deg before, %.3f deg after (%.2f sigma)\n", whole->tilt_deg(),
+                after->tilt_deg(), significance(after->up, after->up_cov));
+            std::cout << mrpt::format(
+                "Time: whole map after leveling %.2f s\n", mrpt::Clock::nowDouble() - tAfter0);
+            if (after->tilt_deg() > whole->tilt_deg() + GATE_SYSTEMATIC_DEG)
+            {
+                setConsoleErrorColor();
+                std::cerr << mrpt::format(
+                    "Error: leveled by submap, the whole map would be more tilted than before "
+                    "(%.3f deg, was %.3f deg): the submaps that set the correction do not "
+                    "represent the map. Nothing was leveled.\n",
+                    after->tilt_deg(), whole->tilt_deg());
+                setConsoleNormalColor();
+                return 1;
+            }
+        }
     }
 
     if (inputTum)
@@ -1257,24 +1250,15 @@ int levelBySubmap(
     }
 
     double maxShift = 0;
-    size_t k        = 0;
-    for (auto& [pose, sf, twist] : sm)
+    for (size_t k = 0; k < poses.size(); k++)
     {
-        // Rotate the covariance with the attitude, then place the mean:
-        mrpt::poses::CPose3DPDFGaussian g;
-        g.copyFrom(*pose);
-        g.changeCoordinatesReference(mp2p_icp_filters::rotation_aligning_up_to_z(kfUps[k]));
-        g.mean = res.poses[k];
-        pose   = std::make_shared<mrpt::poses::CPose3DPDFGaussian>(g);
-
         maxShift = std::max(maxShift, (res.poses[k].translation() - poses[k].translation()).norm());
-        k++;
     }
     std::cout << mrpt::format("Keyframes moved up to %.3f m.\n", maxShift);
 
     const std::string outFile = cli->argCmd.at(2);
     std::cout << "Saving result to: '" << outFile << "'... " << std::endl;
-    const bool saveOk = sm.saveToFile(outFile);
+    const bool saveOk = leveled.saveToFile(outFile);
     ASSERTMSG_(saveOk, "Error writing output file");
 
     return 0;
