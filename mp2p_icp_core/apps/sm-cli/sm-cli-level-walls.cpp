@@ -1134,14 +1134,14 @@ int levelBySubmap(
             std::cout << mrpt::format(
                 "Whole map: tilt %.3f deg (%.2f sigma) before, %.3f deg (%.2f sigma) after\n",
                 whole->tilt_deg(), before, after->tilt_deg(), sig);
-            if (sig >= th && sig > before)
+            if (sig >= th && after->tilt_deg() > whole->tilt_deg())
             {
                 setConsoleErrorColor();
                 std::cerr << mrpt::format(
                     "Error: leveled by submap, the whole map would be more tilted than before "
-                    "(%.2f sigma, --min-significance %.2f): the submaps that set the correction "
-                    "do not represent the map. Nothing was leveled.\n",
-                    sig, th);
+                    "(%.3f deg, %.2f sigma, --min-significance %.2f): the submaps that set the "
+                    "correction do not represent the map. Nothing was leveled.\n",
+                    after->tilt_deg(), sig, th);
                 setConsoleNormalColor();
                 return 1;
             }
