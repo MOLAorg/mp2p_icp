@@ -278,6 +278,11 @@ void DensityView::renderControls(const DensityViewInput& in)
     ImGui::EndDisabled();
     ImGui::SetItemTooltip("Save the density image, one pixel per cell");
 
+    // The ranges are set to cover each new map when its first projection arrives, so they can only
+    // be edited after that:
+    const bool rangesReady = rangesGeneration_ == in.mapGeneration;
+    ImGui::BeginDisabled(!rangesReady);
+
     const float zSpan = bounds_ ? std::max(1e-3f, bounds_->max.z - bounds_->min.z) : 10.0f;
     ImGui::Checkbox("Z range", &limitZ_);
     ImGui::SameLine();
@@ -313,7 +318,11 @@ void DensityView::renderControls(const DensityViewInput& in)
             "##sectionThickness", &sectionThickness_, 0.01f, 0.01f, 1e4f, "thickness %.2f m",
             ImGuiSliderFlags_AlwaysClamp);
         ImGui::EndDisabled();
+    }
+    ImGui::EndDisabled();  // rangesReady
 
+    if (side)
+    {
         ImGui::SetNextItemWidth(220);
         ImGui::InputTextWithHint("Reference heights [m]", "e.g. 0, 2.9, 5.8", &refHeights_);
         ImGui::SetItemTooltip("Heights drawn as thin red lines, separated by commas");
