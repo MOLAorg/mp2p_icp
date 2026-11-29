@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <system_error>
 #include <thread>
 
 namespace mm_viewer
@@ -79,7 +80,7 @@ std::vector<Chunk> makeChunks(const std::vector<const mrpt::maps::CPointsMap*>& 
     return chunks;
 }
 
-/** Calls f(threadIndex, chunk) for each chunk, from `numThreads` threads. */
+/** Calls f(threadIndex, chunk) for each chunk, from up to `numThreads` threads. */
 template <class F>
 void forEachChunk(const std::vector<Chunk>& chunks, unsigned numThreads, const F& f)
 {
@@ -94,7 +95,14 @@ void forEachChunk(const std::vector<Chunk>& chunks, unsigned numThreads, const F
     std::vector<std::thread> threads;
     for (unsigned t = 1; t < numThreads; t++)
     {
-        threads.emplace_back(worker, t);
+        try
+        {
+            threads.emplace_back(worker, t);
+        }
+        catch (const std::system_error&)
+        {
+            break;  // the threads already running take the remaining chunks
+        }
     }
     worker(0);
     for (auto& t : threads)
