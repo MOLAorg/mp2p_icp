@@ -26,6 +26,7 @@
 #include <iostream>
 #include <limits>
 #include <sstream>
+#include <system_error>
 
 namespace mm_viewer
 {
@@ -192,34 +193,42 @@ void DensityView::updateImage(const DensityViewInput& in)
         }
     }
 
-    task_.start(
-        [layers, params = req.params]()
+    const auto work = [layers, params = req.params]()
+    {
+        TaskResult r;
+        try
         {
-            TaskResult r;
-            try
-            {
-                const auto t0 = std::chrono::steady_clock::now();
+            const auto t0 = std::chrono::steady_clock::now();
 
-                std::vector<const mrpt::maps::CPointsMap*> clouds;
-                for (const auto& layer : layers)
-                {
-                    if (const auto* pc = mp2p_icp::MapToPointsMapView(*layer); pc)
-                    {
-                        clouds.push_back(pc);
-                    }
-                }
-                r.projection = computeDensityProjection(clouds, params);
-                r.seconds =
-                    std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            }
-            catch (const std::exception& e)
+            std::vector<const mrpt::maps::CPointsMap*> clouds;
+            for (const auto& layer : layers)
             {
-                r.error = e.what();
-                std::cerr << "[mm-viewer] Error computing the density projection: " << r.error
-                          << std::endl;
+                if (const auto* pc = mp2p_icp::MapToPointsMapView(*layer); pc)
+                {
+                    clouds.push_back(pc);
+                }
             }
-            return r;
-        });
+            r.projection = computeDensityProjection(clouds, params);
+            r.seconds =
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        }
+        catch (const std::exception& e)
+        {
+            r.error = e.what();
+            std::cerr << "[mm-viewer] Error computing the density projection: " << r.error
+                      << std::endl;
+        }
+        return r;
+    };
+    try
+    {
+        task_.start(work);
+    }
+    catch (const std::system_error& e)
+    {
+        // No thread for the task: reported as a computation error.
+        taskError_ = e.what();
+    }
 }
 
 void DensityView::renderControls(const DensityViewInput& in)
