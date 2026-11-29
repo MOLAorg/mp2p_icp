@@ -280,6 +280,8 @@ void DensityView::renderControls(const DensityViewInput& in)
     ImGui::BeginDisabled(shown_.image.isEmpty());
     if (ImGui::Button(ICON_MS_SAVE_AS " Save PNG..."))
     {
+        // New projections may replace the shown image while the dialog is open: keep this one.
+        toSave_ = shown_.image;
         saveDialog_.open(
             mp2p_icp_viz::SimpleFileDialog::Mode::Save, {{"png", "PNG images (*.png)"}},
             "Save density image");
@@ -467,7 +469,18 @@ void DensityView::render(const DensityViewInput& in)
         {
             file += ".png";
         }
-        statusMsg_ = shown_.image.saveToFile(file) ? "Saved: " + file : "Error saving: " + file;
+        if (toSave_.isEmpty())
+        {
+            statusMsg_ = "Nothing to save";
+        }
+        else
+        {
+            statusMsg_ = toSave_.saveToFile(file) ? "Saved: " + file : "Error saving: " + file;
+        }
+    }
+    if (!saveDialog_.isOpen() && !toSave_.isEmpty())
+    {
+        toSave_ = mrpt::img::CImage();  // saved or cancelled: release it
     }
 
     if (!visible)

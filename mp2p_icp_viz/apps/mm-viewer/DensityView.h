@@ -111,6 +111,7 @@ class DensityView
     mrpt::imgui::CImGuiImageView        imageView_;
 
     mp2p_icp_viz::SimpleFileDialog saveDialog_;
+    mrpt::img::CImage              toSave_;  //!< shallow copy of the image shown at Save PNG
     std::string                    statusMsg_;
 
     [[nodiscard]] DensityProjectionParams currentParams() const;
