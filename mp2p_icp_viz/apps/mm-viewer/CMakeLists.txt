@@ -2,7 +2,7 @@ project(mm-viewer)
 
 find_package(CLI11 REQUIRED)
 find_package(mrpt_gui REQUIRED)
-find_package(mrpt_imgui REQUIRED)  # CImGuiSceneView
+find_package(mrpt_imgui 3.6.1 REQUIRED)  # CImGuiSceneView, CImGuiImageView
 find_package(mrpt_opengl REQUIRED)  # CFBORender
 
 mola_add_executable(
