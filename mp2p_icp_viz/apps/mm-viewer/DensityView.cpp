@@ -251,8 +251,12 @@ void DensityView::renderControls(const DensityViewInput& in)
     ImGui::RadioButton("Side (Z up)", &planeIdx_, static_cast<int>(DensityPlane::Side));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(160);
-    ImGui::SliderFloat(
-        "Azimuth [deg]", &azimuthDeg_, -180.0f, 180.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SliderFloat("Azimuth [deg]", &azimuthDeg_, -180.0f, 180.0f, "%.1f");
+    // A typed angle out of range is wrapped, not clamped (270 is -90); inf wraps to NaN:
+    if (azimuthDeg_ < -180.0f || azimuthDeg_ > 180.0f)
+    {
+        azimuthDeg_ = wrapDegrees(azimuthDeg_);
+    }
     azimuthDeg_ = clampOr(azimuthDeg_, -180.0f, 180.0f, 0.0f);
     ImGui::SetItemTooltip(
         "Direction of the image horizontal axis in the XY plane: 0 is +X, 90 is +Y.\n"
