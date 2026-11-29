@@ -59,6 +59,7 @@
 
 #include "../libcfgpath/cfgpath.h"
 #include "CameraTravelling.h"
+#include "DensityView.h"
 
 namespace
 {
@@ -227,6 +228,9 @@ struct AppState
 
     mp2p_icp_viz::SimpleFileDialog openDialog;
     mp2p_icp_viz::SimpleFileDialog exportDialog;
+
+    mm_viewer::DensityView densityView;
+    unsigned int           sceneDockId = 0;  // dock node of the 3D view
 
     // Async map loading (see loadMapFileWorker()/pollMapLoad()): keeps the file I/O off the
     // main/GL thread so the window manager doesn't consider the app "not responding" while a
@@ -1748,6 +1752,14 @@ void renderViewPanel()
         app.doFitView = true;
     }
 
+    if (ImGui::Button(ICON_MS_BLUR_ON " Density projection"))
+    {
+        app.densityView.show();
+    }
+    ImGui::SetItemTooltip(
+        "Open a 2D image of the point density of the visible layers,\n"
+        "projected onto a horizontal or vertical plane");
+
     ImGui::TextUnformatted("Set view along axis:");
     auto viewButton = [&](const char* caption, float az, float el)
     {
@@ -2177,8 +2189,39 @@ void renderFileDialogs()
 void renderSceneWindow()
 {
     ImGui::Begin(WIN_3D_VIEW);
+    app.sceneDockId = ImGui::GetWindowDockID();
     app.sceneView.render();
     ImGui::End();
+}
+
+/** "Density" window, with the point density projection of the visible point layers. */
+void renderDensityWindow()
+{
+    mm_viewer::DensityViewInput in;
+    if (app.densityView.visible)
+    {
+        in.map           = &app.theMap;
+        in.mapGeneration = app.mapGeneration;
+        for (const auto& lyName : app.layerNames)
+        {
+            const auto itV = app.layerVisible.find(lyName);
+            const auto itL = app.theMap.layers.find(lyName);
+            if ((itV != app.layerVisible.end() && !itV->second) || itL == app.theMap.layers.end())
+            {
+                continue;
+            }
+            in.layers.push_back(lyName);
+            if (auto pc = std::dynamic_pointer_cast<mrpt::maps::CPointsMap>(itL->second); pc)
+            {
+                const auto bb = pc->boundingBox();
+                in.bbox       = in.bbox ? in.bbox->unionWith(bb) : bb;
+            }
+        }
+        in.cameraAzimuthDeg = app.sceneView.cameraController.getAzimuthDegrees();
+        in.busy             = app.isLoadingMap || app.isBuildingViz;
+        in.dockId           = app.sceneDockId;
+    }
+    app.densityView.render(in);
 }
 
 void renderFrame()
@@ -2198,6 +2241,7 @@ void renderFrame()
     renderTravellingPanel();
     renderFileDialogs();
     renderSceneWindow();
+    renderDensityWindow();
 }
 
 int mainShowGui()
@@ -2348,6 +2392,8 @@ int mainShowGui()
     cam.setElevationDegrees(appCfg.read_float("", "cam_el", cam.getElevationDegrees()));
     cam.setZoomDistance(appCfg.read_float("", "cam_d", cam.getZoomDistance()));
 
+    app.densityView.loadSettings(appCfg);
+
     app.shell.run(&renderFrame);
 
     app.frameRenderer.reset();  // while its OpenGL context still exists
@@ -2379,6 +2425,8 @@ int mainShowGui()
     appCfg.write("", "cam_az", cam.getAzimuthDegrees());
     appCfg.write("", "cam_el", cam.getElevationDegrees());
     appCfg.write("", "cam_d", cam.getZoomDistance());
+
+    app.densityView.saveSettings(appCfg);
 
     app.shell.shutdown();
     return 0;

@@ -10,6 +10,8 @@ mola_add_executable(
   SOURCES
     main.cpp
     CameraTravelling.cpp
+    DensityProjection.cpp
+    DensityView.cpp
   LINK_LIBRARIES
     mola::mp2p_icp
     CLI11::CLI11
