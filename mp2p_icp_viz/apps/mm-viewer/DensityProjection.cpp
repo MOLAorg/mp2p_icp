@@ -129,6 +129,12 @@ double percentile(std::vector<uint32_t>& values, double q)
     return v0 + frac * (v1 - v0);
 }
 
+/** False for an empty box, as initialized by PlusMinusInfinity(). */
+bool isValidBox(const mrpt::math::TBoundingBoxf& b)
+{
+    return b.min.x <= b.max.x && b.min.y <= b.max.y && b.min.z <= b.max.z;
+}
+
 uint8_t grayLevel(uint32_t count, double logMax)
 {
     if (count == 0)
@@ -237,14 +243,18 @@ DensityProjection computeDensityProjection(
     size_t numPts = 0;
     for (const auto& b : threadBounds)
     {
-        input = input.unionWith(b.input);
-        hMin  = std::min(hMin, b.hMin);
-        hMax  = std::max(hMax, b.hMax);
-        vMin  = std::min(vMin, b.vMin);
-        vMax  = std::max(vMax, b.vMax);
+        // Boxes of threads without valid points are left out (some MRPT versions assert on them):
+        if (isValidBox(b.input))
+        {
+            input = input.unionWith(b.input);
+        }
+        hMin = std::min(hMin, b.hMin);
+        hMax = std::max(hMax, b.hMax);
+        vMin = std::min(vMin, b.vMin);
+        vMax = std::max(vMax, b.vMax);
         numPts += b.n;
     }
-    if (input.min.x <= input.max.x)
+    if (isValidBox(input))
     {
         out.inputBounds = input;
     }
