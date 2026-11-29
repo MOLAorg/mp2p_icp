@@ -12,6 +12,7 @@
 
 #include <mrpt/img/CImage.h>
 #include <mrpt/maps/CPointsMap.h>
+#include <mrpt/math/TBoundingBox.h>
 
 #include <cstdint>
 #include <optional>
@@ -82,6 +83,9 @@ struct DensityProjection
 
     /** Number of points within the ranges. */
     size_t numPoints = 0;
+
+    /** Bounding box of all the input points, before applying the ranges. */
+    std::optional<mrpt::math::TBoundingBoxf> inputBounds;
 
     [[nodiscard]] int width() const
     {

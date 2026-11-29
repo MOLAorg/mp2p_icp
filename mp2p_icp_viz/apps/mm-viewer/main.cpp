@@ -2205,16 +2205,9 @@ void renderDensityWindow()
         for (const auto& lyName : app.layerNames)
         {
             const auto itV = app.layerVisible.find(lyName);
-            const auto itL = app.theMap.layers.find(lyName);
-            if ((itV != app.layerVisible.end() && !itV->second) || itL == app.theMap.layers.end())
+            if (itV == app.layerVisible.end() || itV->second)
             {
-                continue;
-            }
-            in.layers.push_back(lyName);
-            if (auto pc = std::dynamic_pointer_cast<mrpt::maps::CPointsMap>(itL->second); pc)
-            {
-                const auto bb = pc->boundingBox();
-                in.bbox       = in.bbox ? in.bbox->unionWith(bb) : bb;
+                in.layers.push_back(lyName);
             }
         }
         in.cameraAzimuthDeg = app.sceneView.cameraController.getAzimuthDegrees();

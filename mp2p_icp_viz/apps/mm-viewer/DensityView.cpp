@@ -125,12 +125,11 @@ DensityProjectionParams DensityView::currentParams() const
     return p;
 }
 
-void DensityView::resetRanges(const DensityViewInput& in)
+void DensityView::resetRanges()
 {
-    rangesGeneration_   = in.mapGeneration;
-    zRange_[0]          = in.bbox->min.z;
-    zRange_[1]          = in.bbox->max.z;
-    const auto [lo, hi] = depthBounds(*in.bbox, azimuthDeg_);
+    zRange_[0]          = bounds_->min.z;
+    zRange_[1]          = bounds_->max.z;
+    const auto [lo, hi] = depthBounds(*bounds_, azimuthDeg_);
     sectionCenter_      = 0.5f * (lo + hi);
 }
 
@@ -141,6 +140,16 @@ void DensityView::updateImage(const DensityViewInput& in)
         shown_        = std::move(res->projection);
         shownSeconds_ = res->seconds;
         shownParams_  = requested_->params;
+        if (shown_.inputBounds)
+        {
+            bounds_ = shown_.inputBounds;
+            // The ranges of a new map start covering all of it:
+            if (rangesGeneration_ != requested_->mapGeneration)
+            {
+                rangesGeneration_ = requested_->mapGeneration;
+                resetRanges();
+            }
+        }
         if (shown_.image.isEmpty())
         {
             imageView_.clear();
@@ -262,7 +271,7 @@ void DensityView::renderControls(const DensityViewInput& in)
     ImGui::EndDisabled();
     ImGui::SetItemTooltip("Save the density image, one pixel per cell");
 
-    const float zSpan = in.bbox ? std::max(1e-3f, in.bbox->max.z - in.bbox->min.z) : 10.0f;
+    const float zSpan = bounds_ ? std::max(1e-3f, bounds_->max.z - bounds_->min.z) : 10.0f;
     ImGui::Checkbox("Z range", &limitZ_);
     ImGui::SameLine();
     ImGui::BeginDisabled(!limitZ_);
@@ -274,10 +283,13 @@ void DensityView::renderControls(const DensityViewInput& in)
 
     if (side)
     {
-        const auto [dLo, dHi] =
-            in.bbox ? depthBounds(*in.bbox, azimuthDeg_) : std::make_pair(-10.0f, 10.0f);
-        // The depth range of the map changes with the azimuth: keep the section within it.
-        sectionCenter_ = std::clamp(sectionCenter_, dLo, dHi);
+        auto dRange = std::make_pair(sectionCenter_ - 10.0f, sectionCenter_ + 10.0f);
+        if (bounds_)
+        {
+            // The depth range of the map changes with the azimuth: keep the section within it.
+            dRange         = depthBounds(*bounds_, azimuthDeg_);
+            sectionCenter_ = std::clamp(sectionCenter_, dRange.first, dRange.second);
+        }
         ImGui::SameLine();
         ImGui::Checkbox("Section", &section_);
         ImGui::SetItemTooltip(
@@ -286,7 +298,8 @@ void DensityView::renderControls(const DensityViewInput& in)
         ImGui::SameLine();
         ImGui::BeginDisabled(!section_);
         ImGui::SetNextItemWidth(160);
-        ImGui::SliderFloat("##sectionCenter", &sectionCenter_, dLo, dHi, "depth %.2f m");
+        ImGui::SliderFloat(
+            "##sectionCenter", &sectionCenter_, dRange.first, dRange.second, "depth %.2f m");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(140);
         ImGui::DragFloat(
@@ -442,10 +455,6 @@ void DensityView::render(const DensityViewInput& in)
     }
     if (ImGui::Begin(WIN_DENSITY, &visible))
     {
-        if (in.bbox && rangesGeneration_ != in.mapGeneration)
-        {
-            resetRanges(in);
-        }
         renderControls(in);
         updateImage(in);
         renderImage();

@@ -36,9 +36,6 @@ struct DensityViewInput
     /** Changes every time the map is replaced. */
     int mapGeneration = 0;
 
-    /** Bounding box of the layers, for the range controls. */
-    std::optional<mrpt::math::TBoundingBoxf> bbox;
-
     /** Azimuth of the 3D view camera [deg], for "From 3D view". */
     float cameraAzimuthDeg = 0;
 
@@ -95,6 +92,9 @@ class DensityView
     bool focusRequested_   = false;
     int  rangesGeneration_ = -1;  //!< map generation the ranges were set for
 
+    /** Bounding box of the input points of the last result, for the range controls. */
+    std::optional<mrpt::math::TBoundingBoxf> bounds_;
+
     struct TaskResult
     {
         DensityProjection projection;
@@ -112,7 +112,7 @@ class DensityView
     std::string                    statusMsg_;
 
     [[nodiscard]] DensityProjectionParams currentParams() const;
-    void                                  resetRanges(const DensityViewInput& in);
+    void                                  resetRanges();
     void                                  updateImage(const DensityViewInput& in);
     void                                  renderControls(const DensityViewInput& in);
     void                                  renderImage();

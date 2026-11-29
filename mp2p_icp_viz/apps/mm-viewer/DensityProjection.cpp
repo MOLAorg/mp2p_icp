@@ -194,9 +194,11 @@ DensityProjection computeDensityProjection(
     const unsigned numThreads = static_cast<unsigned>(std::clamp<size_t>(
         std::thread::hardware_concurrency(), 1, std::max<size_t>(1, chunks.size())));
 
-    // 1st pass: bounds of the image.
+    // 1st pass: bounds of the input points, and of the image.
     struct Bounds
     {
+        mrpt::math::TBoundingBoxf input = mrpt::math::TBoundingBoxf::PlusMinusInfinity();
+
         double hMin = std::numeric_limits<double>::max();
         double hMax = std::numeric_limits<double>::lowest();
         double vMin = std::numeric_limits<double>::max();
@@ -208,7 +210,14 @@ DensityProjection computeDensityProjection(
         chunks, numThreads,
         [&](unsigned threadIdx, const Chunk& chunk)
         {
-            auto& b = threadBounds[threadIdx];
+            auto&       b  = threadBounds[threadIdx];
+            const auto& xs = chunk.pc->getPointsBufferRef_x();
+            const auto& ys = chunk.pc->getPointsBufferRef_y();
+            const auto& zs = chunk.pc->getPointsBufferRef_z();
+            for (size_t i = chunk.begin; i < chunk.end; i++)
+            {
+                b.input.updateWithPoint({xs[i], ys[i], zs[i]});  // (NaN are ignored)
+            }
             forEachPoint(
                 chunk,
                 [&b](double h, double v)
@@ -220,6 +229,7 @@ DensityProjection computeDensityProjection(
                     b.n++;
                 });
         });
+    auto   input  = mrpt::math::TBoundingBoxf::PlusMinusInfinity();
     double hMin   = std::numeric_limits<double>::max();
     double hMax   = std::numeric_limits<double>::lowest();
     double vMin   = std::numeric_limits<double>::max();
@@ -227,11 +237,16 @@ DensityProjection computeDensityProjection(
     size_t numPts = 0;
     for (const auto& b : threadBounds)
     {
-        hMin = std::min(hMin, b.hMin);
-        hMax = std::max(hMax, b.hMax);
-        vMin = std::min(vMin, b.vMin);
-        vMax = std::max(vMax, b.vMax);
+        input = input.unionWith(b.input);
+        hMin  = std::min(hMin, b.hMin);
+        hMax  = std::max(hMax, b.hMax);
+        vMin  = std::min(vMin, b.vMin);
+        vMax  = std::max(vMax, b.vMax);
         numPts += b.n;
+    }
+    if (input.min.x <= input.max.x)
+    {
+        out.inputBounds = input;
     }
     if (numPts == 0)
     {
