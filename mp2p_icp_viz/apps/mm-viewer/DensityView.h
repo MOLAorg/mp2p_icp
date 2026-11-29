@@ -36,7 +36,7 @@ struct DensityViewInput
     /** Changes every time the map is replaced. */
     int mapGeneration = 0;
 
-    /** Azimuth of the 3D view camera [deg], for "From 3D view". */
+    /** Azimuth of the 3D view camera in the map frame [deg], for "From 3D view". */
     float cameraAzimuthDeg = 0;
 
     /** True while the map is being loaded or its 3D view built: computing waits for it. */

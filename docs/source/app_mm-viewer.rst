@@ -81,7 +81,8 @@ tilted or bent map is easy to spot (sloping floors, doubled or thick layers).
 - **Top (XY)** projects onto the horizontal plane, **Side (Z up)** onto a vertical plane.
 - **Azimuth** is the direction of the image horizontal axis in the XY plane (0: +X, 90: +Y), so
   the side view shows the XZ plane at 0 and the YZ plane at 90 (buttons **XZ** and **YZ**).
-  **From 3D view** takes the horizontal axis of the current 3D view.
+  **From 3D view** takes the horizontal axis of the current 3D view. Coordinates are always in
+  the map frame, also when the 3D view applies the georeferenced pose.
 - **Cell** is the histogram cell size (default: 2 cm). It is grown if the image would exceed 8192
   pixels per side or 16.7 Mpixels in total; the status line shows the cell size used.
 - **Vertical exaggeration** (side view) makes the vertical side of the cells that many times smaller.

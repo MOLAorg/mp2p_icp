@@ -2211,8 +2211,14 @@ void renderDensityWindow()
             }
         }
         in.cameraAzimuthDeg = app.sceneView.cameraController.getAzimuthDegrees();
-        in.busy             = app.isLoadingMap || app.isBuildingViz;
-        in.dockId           = app.sceneDockId;
+        if (app.applyGeoRef && app.theMap.georeferencing.has_value())
+        {
+            // The 3D view is then in the ENU frame, while the projection is in the map frame:
+            in.cameraAzimuthDeg -= static_cast<float>(
+                mrpt::RAD2DEG(app.theMap.georeferencing->T_enu_to_map.mean.yaw()));
+        }
+        in.busy   = app.isLoadingMap || app.isBuildingViz;
+        in.dockId = app.sceneDockId;
     }
     app.densityView.render(in);
 }
