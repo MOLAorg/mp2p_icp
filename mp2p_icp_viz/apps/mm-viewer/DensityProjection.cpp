@@ -263,15 +263,21 @@ DensityProjection computeDensityProjection(
         return out;
     }
 
-    // Cell size, grown if needed to keep the image within the limits:
-    const double exag    = vf.side ? std::max(1.0, p.verticalExaggeration) : 1.0;
+    // Cell size, grown if needed to keep the image within the limits. Sizes that are not finite or
+    // not positive would never fit, so they take their defaults:
+    const DensityProjectionParams defaults;
+    const double                  cellSize =
+        std::isfinite(p.cellSize) && p.cellSize > 0 ? p.cellSize : defaults.cellSize;
+    const double exagIn  = std::isfinite(p.verticalExaggeration) ? p.verticalExaggeration
+                                                                 : defaults.verticalExaggeration;
+    const double exag    = vf.side ? std::max(1.0, exagIn) : 1.0;
     const double extH    = hMax - hMin;
     const double extV    = (vMax - vMin) * exag;
     const auto   maxPix  = static_cast<double>(kDensityMaxImagePixels);
     const auto   maxSide = static_cast<double>(kDensityMaxImageSide - 1);
 
-    double cell = std::max(
-        {p.cellSize, 1e-4, extH / maxSide, extV / maxSide, std::sqrt(extH * extV / maxPix)});
+    double cell =
+        std::max({cellSize, 1e-4, extH / maxSide, extV / maxSide, std::sqrt(extH * extV / maxPix)});
 
     int    imgW  = 0;
     int    imgH  = 0;

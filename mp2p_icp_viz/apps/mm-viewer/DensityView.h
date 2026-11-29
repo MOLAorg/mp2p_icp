@@ -77,10 +77,12 @@ class DensityView
         bool operator!=(const Request& o) const { return !(*this == o); }
     };
 
+    static constexpr float kDefaultCellCm = 2.0f;
+
     // Options:
     int         planeIdx_         = static_cast<int>(DensityPlane::Side);
     float       azimuthDeg_       = 0.0f;
-    float       cellCm_           = 2.0f;
+    float       cellCm_           = kDefaultCellCm;
     float       exaggeration_     = 1.0f;
     bool        limitZ_           = false;
     float       zRange_[2]        = {0.0f, 0.0f};

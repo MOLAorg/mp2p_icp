@@ -75,6 +75,17 @@ float wrapDegrees(float a)
     return r - 180.0f;
 }
 
+/** `v` clamped to [lo, hi], or `def` if it is not a number (ImGui text input and std::clamp let
+ *  NaN through). */
+float clampOr(float v, float lo, float hi, float def)
+{
+    if (std::isnan(v))
+    {
+        return def;
+    }
+    return std::clamp(v, lo, hi);
+}
+
 /** Range of the depth coordinate (see DensityProjectionParams) over the corners of `bb`. */
 std::pair<float, float> depthBounds(const mrpt::math::TBoundingBoxf& bb, float azimuthDeg)
 {
@@ -240,7 +251,9 @@ void DensityView::renderControls(const DensityViewInput& in)
     ImGui::RadioButton("Side (Z up)", &planeIdx_, static_cast<int>(DensityPlane::Side));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(160);
-    ImGui::SliderFloat("Azimuth [deg]", &azimuthDeg_, -180.0f, 180.0f, "%.1f");
+    ImGui::SliderFloat(
+        "Azimuth [deg]", &azimuthDeg_, -180.0f, 180.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+    azimuthDeg_ = clampOr(azimuthDeg_, -180.0f, 180.0f, 0.0f);
     ImGui::SetItemTooltip(
         "Direction of the image horizontal axis in the XY plane: 0 is +X, 90 is +Y.\n"
         "Side view: 0 shows the XZ plane, 90 the YZ plane.");
@@ -266,7 +279,10 @@ void DensityView::renderControls(const DensityViewInput& in)
     ImGui::SetItemTooltip("Use the horizontal axis of the 3D view");
 
     ImGui::SetNextItemWidth(120);
-    ImGui::SliderFloat("Cell [cm]", &cellCm_, 0.5f, 50.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
+    ImGui::SliderFloat(
+        "Cell [cm]", &cellCm_, 0.5f, 50.0f, "%.1f",
+        ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    cellCm_ = clampOr(cellCm_, 0.5f, 50.0f, kDefaultCellCm);
     ImGui::SetItemTooltip("Histogram cell size. Grown if the image would be too large.");
     if (side)
     {
@@ -274,7 +290,8 @@ void DensityView::renderControls(const DensityViewInput& in)
         ImGui::SetNextItemWidth(120);
         ImGui::SliderFloat(
             "Vertical exaggeration", &exaggeration_, 1.0f, 20.0f, "x%.1f",
-            ImGuiSliderFlags_Logarithmic);
+            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        exaggeration_ = clampOr(exaggeration_, 1.0f, 20.0f, 1.0f);
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(shown_.image.isEmpty());
@@ -510,10 +527,12 @@ void DensityView::loadSettings(const mrpt::config::CConfigFileBase& cfg)
 {
     visible     = cfg.read_bool(CFG_SECTION, "visible", visible);
     planeIdx_   = std::clamp(cfg.read_int(CFG_SECTION, "plane", planeIdx_), 0, 1);
-    azimuthDeg_ = wrapDegrees(cfg.read_float(CFG_SECTION, "azimuth_deg", azimuthDeg_));
-    cellCm_     = std::clamp(cfg.read_float(CFG_SECTION, "cell_cm", cellCm_), 0.5f, 50.0f);
+    azimuthDeg_ = clampOr(
+        wrapDegrees(cfg.read_float(CFG_SECTION, "azimuth_deg", azimuthDeg_)), -180.0f, 180.0f,
+        0.0f);
+    cellCm_ = clampOr(cfg.read_float(CFG_SECTION, "cell_cm", cellCm_), 0.5f, 50.0f, kDefaultCellCm);
     exaggeration_ =
-        std::clamp(cfg.read_float(CFG_SECTION, "exaggeration", exaggeration_), 1.0f, 20.0f);
+        clampOr(cfg.read_float(CFG_SECTION, "exaggeration", exaggeration_), 1.0f, 20.0f, 1.0f);
     refHeights_ = cfg.read_string(CFG_SECTION, "reference_heights", refHeights_);
 }
 
