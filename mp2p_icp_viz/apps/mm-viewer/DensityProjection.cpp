@@ -222,7 +222,11 @@ DensityProjection computeDensityProjection(
             const auto& zs = chunk.pc->getPointsBufferRef_z();
             for (size_t i = chunk.begin; i < chunk.end; i++)
             {
-                b.input.updateWithPoint({xs[i], ys[i], zs[i]});  // (NaN are ignored)
+                // Only finite points, so the range controls get usable limits:
+                if (std::isfinite(xs[i]) && std::isfinite(ys[i]) && std::isfinite(zs[i]))
+                {
+                    b.input.updateWithPoint({xs[i], ys[i], zs[i]});
+                }
             }
             forEachPoint(
                 chunk,
