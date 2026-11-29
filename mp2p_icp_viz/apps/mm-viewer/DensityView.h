@@ -99,6 +99,7 @@ class DensityView
     {
         DensityProjection projection;
         double            seconds = 0;  //!< computation time
+        std::string       error;  //!< empty on success
     };
 
     mp2p_icp_viz::AsyncTask<TaskResult> task_;
@@ -106,6 +107,7 @@ class DensityView
     DensityProjection                   shown_;
     DensityProjectionParams             shownParams_;  //!< of shown_
     double                              shownSeconds_ = 0;  //!< computation time of shown_
+    std::string                         taskError_;  //!< of the last task, if it failed
     mrpt::imgui::CImGuiImageView        imageView_;
 
     mp2p_icp_viz::SimpleFileDialog saveDialog_;

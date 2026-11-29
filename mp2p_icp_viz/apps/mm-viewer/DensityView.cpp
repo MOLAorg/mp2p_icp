@@ -135,7 +135,13 @@ void DensityView::resetRanges()
 
 void DensityView::updateImage(const DensityViewInput& in)
 {
-    if (auto res = task_.poll(); res)
+    auto res = task_.poll();
+    if (res)
+    {
+        taskError_ = res->error;
+    }
+    // On errors, the previous image is kept:
+    if (res && taskError_.empty())
     {
         shown_        = std::move(res->projection);
         shownSeconds_ = res->seconds;
@@ -208,7 +214,8 @@ void DensityView::updateImage(const DensityViewInput& in)
             }
             catch (const std::exception& e)
             {
-                std::cerr << "[mm-viewer] Error computing the density projection: " << e.what()
+                r.error = e.what();
+                std::cerr << "[mm-viewer] Error computing the density projection: " << r.error
                           << std::endl;
             }
             return r;
@@ -336,13 +343,19 @@ void DensityView::renderControls(const DensityViewInput& in)
             mrpt::system::unitsFormat(static_cast<double>(shown_.numPoints), 2, false).c_str(),
             shown_.width(), shown_.height(), cell.c_str(), shownSeconds_);
     }
-    else if (requested_ && !task_.isRunning())
+    else if (requested_ && !task_.isRunning() && taskError_.empty())
     {
         ImGui::TextDisabled("No points within the ranges");
     }
     else
     {
         ImGui::NewLine();
+    }
+    if (!taskError_.empty())
+    {
+        ImGui::TextColored(
+            ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "Error: %s (change any option to retry)",
+            taskError_.c_str());
     }
     if (!statusMsg_.empty())
     {
