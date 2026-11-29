@@ -63,6 +63,54 @@ The distance (in map units, i.e. meters) is drawn as a double-headed arrow with 
 and also shown in the panel together with its ``dx``, ``dy`` components. Press ``Esc`` or
 the clear button to remove it.
 
+Point density projection
+------------------------
+
+**Density projection**, in the **View** panel, opens the **Density** window: an orthographic
+projection of the points of the visible layers onto a plane, drawn as a 2D histogram of the
+number of points per cell. Dense structures stand out: in a side view, floors and ceilings appear
+edge-on as dark horizontal lines and walls perpendicular to the image as vertical lines, so a
+tilted or bent map is easy to spot (sloping floors, doubled or thick layers).
+
+.. figure:: imgs/mm-viewer_density_side.png
+   :width: 100%
+
+   Side view (YZ plane) of a MOLA map of the Hilti 2022 sequence ``exp14_basement_2``, docked
+   below the 3D view, with reference lines at its two floor levels.
+
+- **Top (XY)** projects onto the horizontal plane, **Side (Z up)** onto a vertical plane.
+- **Azimuth** is the direction of the image horizontal axis in the XY plane (0: +X, 90: +Y), so
+  the side view shows the XZ plane at 0 and the YZ plane at 90 (buttons **XZ** and **YZ**).
+  **From 3D view** takes the horizontal axis of the current 3D view. Coordinates are always in
+  the map frame, also when the 3D view applies the georeferenced pose.
+- **Cell** is the histogram cell size (default: 2 cm). It is grown if the image would exceed 8192
+  pixels per side or 16.7 Mpixels in total; the status line shows the cell size used.
+- **Vertical exaggeration** (side view) makes the vertical side of the cells that many times smaller.
+- **Z range** keeps only the points within a range of heights, e.g. a slab to see a floor plan in
+  the top view. **Section** (side view) keeps only the points within a slab parallel to the image,
+  given its depth (the coordinate perpendicular to the image) and its thickness.
+- **Reference heights** draws thin horizontal lines at the given heights, e.g. ``0, 2.9, 5.8``.
+- Hovering the image shows the coordinates under the mouse and the number of points in that cell.
+  The mouse wheel zooms, dragging pans and a double click fits the image to the window.
+- **Save PNG...** saves the image with one pixel per cell (without the reference lines).
+
+Each cell is shaded as ``1 - min(1, log(1 + n) / P)^0.8``, with ``n`` its number of points and
+``P`` the 99.5th percentile of ``log(1 + n)`` over the non-empty cells: white is empty, darker is
+denser. The image is computed on background threads, only when its inputs change (the parameters,
+the visible layers or the map), so the viewer stays responsive with maps of tens of millions of
+points.
+
+.. figure:: imgs/mm-viewer_density_section.png
+   :width: 100%
+
+   A 2 m thick vertical section of the Sheldonian Theatre laser scan of the Hilti 2022 dataset
+   (62 M points, subsampled), with reference lines.
+
+.. figure:: imgs/mm-viewer_density_top_slab.png
+   :width: 60%
+
+   Saved image: top view of the same scan, only points with ``-0.3 < z < 0.7`` m.
+
 Camera fly-by videos
 --------------------
 

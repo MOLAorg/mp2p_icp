@@ -66,7 +66,7 @@ The full repository also includes these applications (see [mp2p_icp_core/apps/](
  * **[mm-merge](https://docs.mola-slam.org/latest/app_mm-merge.html)**: Merges the layers of several metric map files (`.mm`) into one, with explicit handling of layer name conflicts.
 
 ### Visualization Tools
- * **[mm-viewer](https://docs.mola-slam.org/latest/app_mm-viewer.html)**: GUI application to visualize metric map (`.mm`) files. Supports loading additional 3D scenes and trajectory files in TUM format.
+ * **[mm-viewer](https://docs.mola-slam.org/latest/app_mm-viewer.html)**: GUI application to visualize metric map (`.mm`) files. Supports loading additional 3D scenes and trajectory files in TUM format, and shows 2D point density projections (top and side views).
  
  * **[mm-render](https://docs.mola-slam.org/latest/app_mm-render.html)**: Renders metric map layers into an image file, off-screen (no GUI) and with a configurable camera. Useful for scripted generation of figures.
  
