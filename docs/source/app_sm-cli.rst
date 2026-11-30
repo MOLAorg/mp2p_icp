@@ -38,6 +38,8 @@ Cuts a simple-map by keyframe indices, saving the smaller simple-map to a new fi
 
         sm-cli cut <filename> --from <FIRST_KF_INDEX> --to <LAST_KF_INDEX> --output <OUTPUT.simplemap>
 
+Keyframes keep their metadata, place ids included (a place may then be only partly in the output).
+
 
 |
 
@@ -114,7 +116,7 @@ attitude of a LiDAR-inertial run, estimated from a short accelerometer average.
         [--estimate-only]                   # print the rotation, do not write output
         [--windows N]                       # also estimate on N equal time windows
         [--piecewise SECONDS]               # level each time window on its own
-        [--by-submap <partition.yaml>]      # level each submap (sm-cli partition) on its own
+        [--by-submap]                       # level each place (sm-cli partition) on its own
         [--max-link-length 5.0]             # --by-submap: longest same-place link [m]
         [--link-weight 10]                  # --by-submap: weight of same-place links
         [--up-step-sigma-deg 0.3]           # --by-submap: stiffness of the up field
@@ -152,11 +154,13 @@ over, and a last window shorter than half the others joins the previous one. The
 used needs more than ``--max-correction-deg``.
 Windows of 20 to 30 s worked well on indoor walks; shorter ones follow the drift more closely but are noisier.
 
-``--by-submap <partition.yaml>`` levels a map whose vertical error depends on the place, which is the usual case:
+``--by-submap`` levels a map whose vertical error depends on the place, which is the usual case:
 a revisit registers against the same local map as the first visit, so both share the error of that place. A
 correction that depends on time, as ``--piecewise``, gives the two visits different rotations and draws the same
-floor twice. Here :math:`u` is estimated on each submap of a partition made by ``sm-cli partition`` (keyframes that
-observe the same place, whenever they were visited), and the correction of each keyframe comes from a smooth field
+floor twice. Here :math:`u` is estimated on each place stored in the keyframe metadata by ``sm-cli partition``, or by a live
+partition while mapping (keyframes that observe the same place, whenever they were visited). The graph of shared
+content between keyframes is built again from the map with the partition options (``--sample-distance``...), so give
+the same ones as to ``sm-cli partition``. The the correction of each keyframe comes from a smooth field
 over the graph of shared content: the submap estimates, each one weighted by its covariance (an axis the walls do not
 constrain counts little, and an extra 0.3 deg stands for the systematic error of the references of a place), against
 a prior that keyframes seeing the same content have similar corrections, with standard deviation
@@ -235,7 +239,7 @@ Splits the keyframes of a simple-map into submaps that observe the same place, w
 
 .. code-block:: bash
 
-    sm-cli partition <input.simplemap> <output_partition.yaml>
+    sm-cli partition <input.simplemap> <output.simplemap>
         [--pipeline <sm2mm-pipeline.yaml>]  # keyframes to points (default: built-in)
         [--sample-distance 2.0]             # distance between graph nodes [m]
         [--sample-angle-deg 30]             # rotation between graph nodes [deg]
@@ -276,10 +280,11 @@ A higher ``--max-ncut`` (e.g. 0.5) splits the map into more, smaller submaps: ``
 a tilt that changes faster from place to place, at the cost of noisier estimates per submap and of more floor
 thickness where neighboring submaps disagree.
 
-The output YAML holds, per node, its keyframe and submap; the edges between nodes with their similarity; and per
-keyframe, its submap and links. The keyframe count must match the simple-map it is used with. Optional entries: a
-stable id per submap (``submap_ids``, e.g. the place ids of a live partition) and flags (``submap_flags``: 1, unclear;
-2, closed).
+The output is the input simple-map with the place of each keyframe in its metadata, the ``place`` entry of the
+`MOLA keyframe metadata <https://docs.mola-slam.org/latest/simplemap-keyframe-metadata.html>`_: the submap id, its flags
+(``unpartitioned`` for a part kept whole without a clear cut; live partitions also write ``closed``), and a hash of
+the partition options. Every other metadata entry is kept as it was. In C++, ``write_keyframe_places()`` writes them,
+and ``simplemap_partition_from_places()`` reads them back and builds their graph again.
 
 The same functions build partitions live, as a map grows (e.g. a mapper's keyframes): the overlap graph takes
 signature updates of existing nodes when their poses change (``KeyframeOverlapGraph::update_nodes()``, with
@@ -307,6 +312,7 @@ Extracts part of a simple-map, leaving only those key-frames that lie within a g
 
     sm-cli trim <filename> --min-corner "[xmin ymin zmin]" --max-corner "[xmax ymax zmax]" --output <OUTPUT.simplemap>
 
+Keyframes keep their metadata, place ids included (a place may then be only partly in the output).
 
 |
 
@@ -318,3 +324,6 @@ so the maps should be already aligned beforehand, or the resulting simple-map be
 .. code-block:: bash
 
     sm-cli join <filename_1> [<filename_2> ...] --output <MERGED.simplemap>
+
+Keyframes keep their metadata, but the place ids stored in it (``sm-cli partition``) are renumbered: those of each
+map follow the largest one of the maps before it, so places of different maps never share an id.

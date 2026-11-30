@@ -101,12 +101,21 @@ Filters are chained and applied in-place to `metric_map_t`, configured via YAML
   loops write only their own slots, and sorts use total orders. Guarded by
   `test-mp2p_plane_segmentation`.
 
+## Keyframe metadata (`mp2p_icp_map`, `keyframe_metadata.h`)
+
+Each simple-map keyframe may hold one `CObservationComment` with sensorLabel `metadata`, a YAML
+map of per-keyframe facts ("MOLA keyframe metadata", docs page `simplemap-keyframe-metadata`).
+Read and write it only through `get_keyframe_metadata()` / `set_keyframe_metadata()`: each
+top-level key belongs to its producer, and every tool that rewrites a keyframe keeps the keys it
+does not know (the helpers keep them byte for byte). No map-level data in it: cutting a map must
+not break anything.
+
 ## Simple-map partitions and leveling by place (`mp2p_icp_filters`)
 
 `keyframe_overlap.h` (oriented-voxel signatures, an incremental keyframe similarity graph),
 `graph_partition.h` (sparse normalized cuts: Lanczos Fiedler vector plus a sweep cut, Eigen only),
-`simplemap_partition.h` (submaps of keyframes that see the same place, their file format, the
-smooth up field) and `level_by_place.h` (positions solved on a graph, not integrated in time). Used by
+`simplemap_partition.h` (submaps of keyframes that see the same place, stored as the `place` entry
+of each keyframe's metadata, the smooth up field) and `level_by_place.h` (positions solved on a graph, not integrated in time). Used by
 `sm-cli partition` and `sm-cli level-walls --by-submap`, and by live partitions of growing maps
 (signature updates with `keep_signatures`, warm-started cuts, an optional clear-cut test that flags
 parts as unclear instead of cutting paths in the open). Outputs must not depend on the thread
