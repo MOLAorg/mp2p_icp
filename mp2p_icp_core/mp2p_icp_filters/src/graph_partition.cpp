@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <numeric>
 #include <random>
 
@@ -158,10 +159,17 @@ std::vector<std::vector<uint32_t>> components(const Csr& g)
 // Fiedler vector of a connected graph with n >= 2 nodes (all degrees > 0):
 // Lanczos with full reorthogonalization on A = D^-1/2 W D^-1/2, restricted to
 // the complement of its top eigenvector D^1/2 1, restarted from the Ritz vector.
+// `start`, if given, is an approximate Fiedler vector to start from (NaN where
+// unknown); `restarts`, if given, is incremented by the Lanczos runs done.
 std::vector<double> fiedlerConnected(
     const Csr& g, const std::vector<double>& d, const GraphPartitionParams& p, double* lambda2,
-    bool* converged)
+    bool* converged, const std::vector<double>* start = nullptr, size_t* restarts = nullptr,
+    bool* usedStart = nullptr)
 {
+    if (usedStart)
+    {
+        *usedStart = false;
+    }
     const size_t n = g.size();
     ASSERT_GE_(n, 2UL);
 
@@ -186,13 +194,51 @@ std::vector<double> fiedlerConnected(
         }
     };
 
-    // Deterministic start vector
+    // Deterministic start vector:
     Eigen::VectorXd q(n);
     {
         std::mt19937 rng(12345);
         for (size_t k = 0; k < n; k++)
         {
             q[k] = static_cast<double>(rng()) / 4294967296.0 - 0.5;
+        }
+    }
+    // Or near the one given (unknown entries: the mean of their known
+    // neighbors, else 0), plus a little of the random one: a start that is
+    // close to some other eigenvector (an invariant subspace) would otherwise
+    // stop Lanczos there, at the wrong eigenvalue.
+    if (start)
+    {
+        ASSERT_EQUAL_(start->size(), n);
+        Eigen::VectorXd w(n);
+        for (size_t k = 0; k < n; k++)
+        {
+            double f = (*start)[k];
+            if (std::isnan(f))
+            {
+                double acc  = 0;
+                double wsum = 0;
+                for (size_t e = g.start[k]; e < g.start[k + 1]; e++)
+                {
+                    if (const double fn = (*start)[g.nbr[e]]; !std::isnan(fn))
+                    {
+                        acc += g.w[e] * fn;
+                        wsum += g.w[e];
+                    }
+                }
+                f = wsum > 0 ? acc / wsum : 0.0;
+            }
+            w[k] = sd[k] * f;
+        }
+        w -= v1 * v1.dot(w);
+        if (const double wn = w.norm(); w.allFinite() && wn > 1e-12)
+        {
+            constexpr double RANDOM_SHARE = 1e-3;
+            q                             = w / wn + RANDOM_SHARE * q / q.norm();
+            if (usedStart)
+            {
+                *usedStart = true;
+            }
         }
     }
 
@@ -205,6 +251,10 @@ std::vector<double> fiedlerConnected(
 
     for (size_t restart = 0; restart <= p.lanczos_max_restarts; restart++)
     {
+        if (restarts)
+        {
+            (*restarts)++;
+        }
         q = ritz;
         q -= v1 * v1.dot(q);
         q -= v1 * v1.dot(q);
@@ -288,11 +338,137 @@ struct Split
     double                ncut  = std::numeric_limits<double>::infinity();
     std::vector<uint32_t> a;  // local indices
     std::vector<uint32_t> b;
+
+    // Lowest normalized cut among the positions with both sides large enough
+    double best_ncut = std::numeric_limits<double>::infinity();
+    // With the contrast test: some position had a normalized cut within the
+    // threshold, whether it passed the test or not
+    bool any_low = false;
 };
 
-// Minimum normalized cut among the splits along the ordering of `f`
+// The same graph with parallel edges merged into one (weights add up)
+Csr coalesced(const Csr& g)
+{
+    Csr                                      out;
+    std::vector<std::pair<uint32_t, double>> nbrs;
+    out.start.reserve(g.size() + 1);
+    out.start.push_back(0);
+    for (size_t u = 0; u < g.size(); u++)
+    {
+        nbrs.clear();
+        for (size_t e = g.start[u]; e < g.start[u + 1]; e++)
+        {
+            nbrs.emplace_back(g.nbr[e], g.w[e]);
+        }
+        std::sort(
+            nbrs.begin(), nbrs.end(),
+            [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (size_t i = 0; i < nbrs.size(); i++)
+        {
+            if (i > 0 && nbrs[i].first == out.nbr.back())
+            {
+                out.w.back() += nbrs[i].second;
+                continue;
+            }
+            out.nbr.push_back(nbrs[i].first);
+            out.w.push_back(nbrs[i].second);
+        }
+        out.start.push_back(out.nbr.size());
+    }
+    return out;
+}
+
+// For each sweep position k (cut between order[k] and order[k+1]), the weight of
+// the strongest edge across it: an edge between positions p < q crosses the
+// cuts p..q-1. Edges in decreasing weight fill the positions not filled yet.
+std::vector<double> strongestCrossing(const Csr& g, const std::vector<size_t>& order)
+{
+    const size_t        n = g.size();
+    std::vector<size_t> pos(n);
+    for (size_t k = 0; k < n; k++)
+    {
+        pos[order[k]] = k;
+    }
+    struct E
+    {
+        double w;
+        size_t p;
+        size_t q;
+    };
+    std::vector<E> es;
+    for (size_t u = 0; u < n; u++)
+    {
+        for (size_t e = g.start[u]; e < g.start[u + 1]; e++)
+        {
+            if (u < g.nbr[e])
+            {
+                es.push_back(
+                    {g.w[e], std::min(pos[u], pos[g.nbr[e]]), std::max(pos[u], pos[g.nbr[e]])});
+            }
+        }
+    }
+    std::sort(
+        es.begin(), es.end(),
+        [](const E& a, const E& b)
+        { return a.w > b.w || (a.w == b.w && (a.p < b.p || (a.p == b.p && a.q < b.q))); });
+    std::vector<double> out(n > 0 ? n - 1 : 0, 0.0);
+    // next[k]: the first position >= k not filled yet (path-compressed)
+    std::vector<size_t> next(out.size() + 1);
+    std::iota(next.begin(), next.end(), 0);
+    const auto find = [&](size_t k)
+    {
+        size_t r = k;
+        while (next[r] != r)
+        {
+            r = next[r];
+        }
+        while (next[k] != r)
+        {
+            const size_t up = next[k];
+            next[k]         = r;
+            k               = up;
+        }
+        return r;
+    };
+    for (const auto& e : es)
+    {
+        for (size_t k = find(e.p); k < e.q; k = find(k))
+        {
+            out[k]  = e.w;
+            next[k] = k + 1;
+        }
+    }
+    return out;
+}
+
+// The typical strongest edge of a node: the median over the nodes of the
+// weight of their strongest edge
+double typicalStrongestEdge(const Csr& g)
+{
+    std::vector<double> best(g.size(), 0.0);
+    for (size_t u = 0; u < g.size(); u++)
+    {
+        for (size_t e = g.start[u]; e < g.start[u + 1]; e++)
+        {
+            best[u] = std::max(best[u], g.w[e]);
+        }
+    }
+    if (best.empty())
+    {
+        return 0;
+    }
+    const auto mid = best.begin() + static_cast<std::ptrdiff_t>(best.size() / 2);
+    std::nth_element(best.begin(), mid, best.end());
+    return *mid;
+}
+
+// Minimum normalized cut among the splits along the ordering of `f`, and with
+// maxContrast > 0, among the clear ones (see GraphPartitionParams::max_cut_contrast)
+// with a normalized cut of at most maxNcut: those whose strongest crossing edge is
+// at most maxContrast times the typical strongest edge of a node.
 Split sweepCut(
-    const Csr& g, const std::vector<double>& d, const std::vector<double>& f, size_t minSize)
+    const Csr& g, const std::vector<double>& d, const std::vector<double>& f, size_t minSize,
+    double maxNcut, double maxContrast)
 {
     const size_t        n = g.size();
     std::vector<size_t> order(n);
@@ -301,12 +477,14 @@ Split sweepCut(
         order.begin(), order.end(),
         [&](size_t x, size_t y) { return f[x] < f[y] || (f[x] == f[y] && x < y); });
 
-    const double      vol  = std::accumulate(d.begin(), d.end(), 0.0);
-    double            cut  = 0;
-    double            volS = 0;
-    std::vector<bool> inS(n, false);
-    Split             best;
-    size_t            bestK = 0;
+    const double        vol  = std::accumulate(d.begin(), d.end(), 0.0);
+    double              cut  = 0;
+    double              volS = 0;
+    std::vector<bool>   inS(n, false);
+    std::vector<double> cuts(n > 0 ? n - 1 : 0, 0.0);
+    std::vector<double> ncuts(cuts.size(), std::numeric_limits<double>::infinity());
+    Split               best;
+    size_t              bestK = 0;
     for (size_t k = 0; k + 1 < n; k++)
     {
         const size_t u = order[k];
@@ -316,12 +494,14 @@ Split sweepCut(
         }
         inS[u] = true;
         volS += d[u];
+        cuts[k] = std::max(0.0, cut);
         if (k + 1 < minSize || n - k - 1 < minSize)
         {
             continue;
         }
-        const double c    = std::max(0.0, cut);
+        const double c    = cuts[k];
         const double ncut = c / volS + c / (vol - volS);
+        ncuts[k]          = ncut;
         if (ncut < best.ncut)
         {
             best.ncut  = ncut;
@@ -329,6 +509,46 @@ Split sweepCut(
             bestK      = k;
         }
     }
+    best.best_ncut = best.ncut;
+
+    if (best.found && maxContrast > 0)
+    {
+        // The clear positions only, in order of normalized cut:
+        std::vector<size_t> candidates;
+        for (size_t k = 0; k < ncuts.size(); k++)
+        {
+            const bool sidesLargeEnough = k + 1 >= minSize && n - k - 1 >= minSize;
+            if (sidesLargeEnough && ncuts[k] <= maxNcut)
+            {
+                candidates.push_back(k);
+            }
+        }
+        std::sort(
+            candidates.begin(), candidates.end(),
+            [&](size_t x, size_t y)
+            { return ncuts[x] < ncuts[y] || (ncuts[x] == ncuts[y] && x < y); });
+        best.any_low = !candidates.empty();
+        best.found   = false;
+        best.ncut    = std::numeric_limits<double>::infinity();
+        if (!candidates.empty())
+        {
+            // Parallel edges count as one, with their weights added up:
+            const Csr    merged   = coalesced(g);
+            const auto   crossing = strongestCrossing(merged, order);
+            const double typical  = typicalStrongestEdge(merged);
+            for (const size_t k : candidates)
+            {
+                if (crossing[k] <= maxContrast * typical)
+                {
+                    best.found = true;
+                    best.ncut  = ncuts[k];
+                    bestK      = k;
+                    break;
+                }
+            }
+        }
+    }
+
     if (best.found)
     {
         for (size_t k = 0; k < n; k++)
@@ -428,29 +648,46 @@ std::vector<double> fiedler_vector(
 
 std::vector<uint32_t> spectral_partition(
     std::size_t nodeCount, const std::vector<WeightedEdge>& edges,
-    const GraphPartitionParams& params, GraphPartitionStats* stats)
+    const GraphPartitionParams& params, GraphPartitionStats* stats,
+    std::vector<GraphPartInfo>* parts, GraphPartitionWarmStart* warmStart)
 {
     MRPT_START
     ASSERT_GE_(params.min_part_size, 1UL);
+    ASSERT_GE_(params.max_cut_contrast, 0.0);
 
     std::vector<uint32_t> labels(nodeCount, 0);
+    if (parts)
+    {
+        parts->clear();
+    }
     if (nodeCount == 0)
     {
+        if (warmStart)
+        {
+            warmStart->vectors.clear();
+        }
         return labels;
     }
 
-    const Csr                          g = buildCsr(nodeCount, edges);
-    std::vector<int64_t>               local(nodeCount, -1);
-    std::vector<std::vector<uint32_t>> stack;
-    std::vector<std::vector<uint32_t>> leaves;
+    const Csr            g = buildCsr(nodeCount, edges);
+    std::vector<int64_t> local(nodeCount, -1);
+    // Parts still to split, with their depth in the recursion
+    std::vector<std::pair<std::vector<uint32_t>, uint32_t>> stack;
+    std::vector<std::vector<uint32_t>>                      leaves;
+    std::vector<GraphPartInfo>                              leafInfo;
+    // Fiedler vectors solved in this call, for the next one
+    decltype(GraphPartitionWarmStart::vectors) solved;
 
-    stack.emplace_back(nodeCount);
-    std::iota(stack.back().begin(), stack.back().end(), 0U);
+    stack.emplace_back(std::vector<uint32_t>(nodeCount), 0U);
+    std::iota(stack.back().first.begin(), stack.back().first.end(), 0U);
 
     while (!stack.empty())
     {
-        const std::vector<uint32_t> nodes = std::move(stack.back());
+        const std::vector<uint32_t> nodes = std::move(stack.back().first);
+        const uint32_t              depth = stack.back().second;
         stack.pop_back();
+        // A part and the child that keeps its lowest node differ in depth:
+        const auto key = std::make_pair(nodes.front(), depth);
 
         const Csr  s     = subgraph(g, nodes, local);
         const auto comps = components(s);
@@ -458,42 +695,98 @@ std::vector<uint32_t> spectral_partition(
         {
             for (const auto& c : comps)
             {
-                stack.push_back(toGlobal(c, nodes));
+                stack.emplace_back(toGlobal(c, nodes), depth);
             }
             continue;
         }
         if (nodes.size() < 2 * params.min_part_size || nodes.size() < 2)
         {
             leaves.push_back(nodes);
+            leafInfo.emplace_back();
             continue;
         }
         const auto d         = degrees(s);
         bool       converged = true;
-        const auto f         = fiedlerConnected(s, d, params, nullptr, &converged);
+        size_t     restarts  = 0;
+
+        // A start vector from the part of an earlier call with the same lowest
+        // node and depth:
+        std::vector<double> start;
+        if (warmStart)
+        {
+            if (const auto it = warmStart->vectors.find(key); it != warmStart->vectors.end())
+            {
+                start.assign(nodes.size(), std::numeric_limits<double>::quiet_NaN());
+                size_t k = 0;
+                for (const auto& [node, value] : it->second)
+                {
+                    // Both sorted by node:
+                    while (k < nodes.size() && nodes[k] < node)
+                    {
+                        k++;
+                    }
+                    if (k < nodes.size() && nodes[k] == node)
+                    {
+                        start[k] = value;
+                    }
+                }
+            }
+        }
+        bool       warmUsed = false;
+        const auto f        = fiedlerConnected(
+                   s, d, params, nullptr, &converged, start.empty() ? nullptr : &start, &restarts,
+                   &warmUsed);
         if (stats)
         {
             stats->eigen_solves++;
             stats->unconverged += converged ? 0 : 1;
+            stats->lanczos_runs += restarts;
+            stats->warm_starts += warmUsed ? 1 : 0;
         }
-        const auto split = sweepCut(s, d, f, params.min_part_size);
+        if (warmStart)
+        {
+            auto& v = solved[key];
+            v.clear();
+            v.reserve(nodes.size());
+            for (size_t k = 0; k < nodes.size(); k++)
+            {
+                v.emplace_back(nodes[k], f[k]);
+            }
+        }
+        const auto split =
+            sweepCut(s, d, f, params.min_part_size, params.max_ncut, params.max_cut_contrast);
         if (!split.found || split.ncut > params.max_ncut)
         {
             leaves.push_back(nodes);
+            auto& info     = leafInfo.emplace_back();
+            info.best_ncut = split.best_ncut;
+            info.unclear   = split.any_low;
             continue;
         }
-        stack.push_back(toGlobal(split.a, nodes));
-        stack.push_back(toGlobal(split.b, nodes));
+        stack.emplace_back(toGlobal(split.a, nodes), depth + 1);
+        stack.emplace_back(toGlobal(split.b, nodes), depth + 1);
+    }
+
+    if (warmStart)
+    {
+        warmStart->vectors = std::move(solved);
     }
 
     // Number the parts by their lowest node:
+    std::vector<size_t> byFirst(leaves.size());
+    std::iota(byFirst.begin(), byFirst.end(), 0);
     std::sort(
-        leaves.begin(), leaves.end(),
-        [](const auto& a, const auto& b) { return a.front() < b.front(); });
-    for (size_t p = 0; p < leaves.size(); p++)
+        byFirst.begin(), byFirst.end(),
+        [&](size_t a, size_t b) { return leaves[a].front() < leaves[b].front(); });
+    for (size_t p = 0; p < byFirst.size(); p++)
     {
-        for (const uint32_t u : leaves[p])
+        for (const uint32_t u : leaves[byFirst[p]])
         {
             labels[u] = static_cast<uint32_t>(p);
+        }
+        if (parts)
+        {
+            parts->push_back(leafInfo[byFirst[p]]);
         }
     }
     return labels;

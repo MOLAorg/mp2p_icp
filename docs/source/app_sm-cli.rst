@@ -38,6 +38,8 @@ Cuts a simple-map by keyframe indices, saving the smaller simple-map to a new fi
 
         sm-cli cut <filename> --from <FIRST_KF_INDEX> --to <LAST_KF_INDEX> --output <OUTPUT.simplemap>
 
+Keyframes keep their metadata, place ids included (a place may then be only partly in the output).
+
 
 |
 
@@ -114,7 +116,7 @@ attitude of a LiDAR-inertial run, estimated from a short accelerometer average.
         [--estimate-only]                   # print the rotation, do not write output
         [--windows N]                       # also estimate on N equal time windows
         [--piecewise SECONDS]               # level each time window on its own
-        [--by-submap <partition.yaml>]      # level each submap (sm-cli partition) on its own
+        [--by-submap]                       # level each place (sm-cli partition) on its own
         [--max-link-length 5.0]             # --by-submap: longest same-place link [m]
         [--link-weight 10]                  # --by-submap: weight of same-place links
         [--up-step-sigma-deg 0.3]           # --by-submap: stiffness of the up field
@@ -152,11 +154,18 @@ over, and a last window shorter than half the others joins the previous one. The
 used needs more than ``--max-correction-deg``.
 Windows of 20 to 30 s worked well on indoor walks; shorter ones follow the drift more closely but are noisier.
 
-``--by-submap <partition.yaml>`` levels a map whose vertical error depends on the place, which is the usual case:
+``--by-submap`` levels a map whose vertical error depends on the place, which is the usual case:
 a revisit registers against the same local map as the first visit, so both share the error of that place. A
 correction that depends on time, as ``--piecewise``, gives the two visits different rotations and draws the same
-floor twice. Here :math:`u` is estimated on each submap of a partition made by ``sm-cli partition`` (keyframes that
-observe the same place, whenever they were visited), and the correction of each keyframe comes from a smooth field
+floor twice. Here :math:`u` is estimated on each place stored in the keyframe metadata by ``sm-cli partition``, or by
+any module that sets it through ``SharedKeyframeMap::set_keyframe_metadata()`` while mapping (keyframes that observe
+the same place, whenever they were visited). The graph of shared content between keyframes is built again from the
+map, so give the same graph options as to ``sm-cli partition`` (``--sample-distance``, ``--sample-angle-deg``,
+``--overlap-voxel``, ``--overlap-max-range``, ``--overlap-decimation``, ``--pipeline``); a note says so when the hash
+of these options stored with the places differs. ``--pipeline`` has two roles here: it turns keyframes into points
+both for that graph and for the analysis cloud. The cut options (``--max-ncut``, ``--max-cut-contrast``,
+``--min-submap-nodes``) play no role: the places are read as stored; to change them, run ``sm-cli partition``
+again. The correction of each keyframe comes from a smooth field
 over the graph of shared content: the submap estimates, each one weighted by its covariance (an axis the walls do not
 constrain counts little, and an extra 0.3 deg stands for the systematic error of the references of a place), against
 a prior that keyframes seeing the same content have similar corrections, with standard deviation
@@ -235,7 +244,7 @@ Splits the keyframes of a simple-map into submaps that observe the same place, w
 
 .. code-block:: bash
 
-    sm-cli partition <input.simplemap> <output_partition.yaml>
+    sm-cli partition <input.simplemap> <output.simplemap>
         [--pipeline <sm2mm-pipeline.yaml>]  # keyframes to points (default: built-in)
         [--sample-distance 2.0]             # distance between graph nodes [m]
         [--sample-angle-deg 30]             # rotation between graph nodes [deg]
@@ -243,6 +252,7 @@ Splits the keyframes of a simple-map into submaps that observe the same place, w
         [--overlap-max-range 0]             # ignore points farther than this [m] (0: all)
         [--overlap-decimation 0.1]          # decimation of each keyframe first [m]
         [--max-ncut 0.2]                    # split only below this normalized cut
+        [--max-cut-contrast 0]              # split only at clear cuts (0: no test)
         [--min-submap-nodes 5]              # fewest nodes on each side of a split
         [--output-colored-map <out.mm>]     # points with a 'submap' field
 
@@ -253,7 +263,7 @@ How it works:
   surface seen from the sensor (the direction of its normal, oriented towards the sensor, or of the viewing ray where
   the points are not planar) and with whether it is above or below the sensor. Two keyframes then share a voxel only
   if they see the same side of the same surface: the two faces of a wall or of a floor slab are different content, and
-  so are walls where they cross a slab, so storeys stay apart. The sensor is the range observation's ``sensorPose``
+  so are walls where they cross a slab, so floors stay apart. The sensor is the range observation's ``sensorPose``
   on the keyframe pose, not the keyframe frame, which may be at floor level. A cloud stored with an identity
   ``sensorPose`` (e.g. a de-skewed copy of the scan in the vehicle frame) does not count as a sensor; with several
   range sensors, their mean position is used. Poses are used as they are, with no registration.
@@ -263,12 +273,31 @@ How it works:
   most ``--max-ncut`` and both sides keep ``--min-submap-nodes`` nodes. Disconnected parts are always split.
 - Every keyframe is linked to its most similar nodes, and joins the submap of the best one.
 
+A path in the open (a street, a field) has low normalized cuts anywhere along it but no clear one: its submaps are
+arbitrary segments. With ``--max-cut-contrast`` (e.g. 0.6), a split must also be clear: no edge of the graph across it may
+be stronger than that fraction of what a node typically shares with its most similar neighbor (the median over the
+nodes of their strongest edge). Node pairs below the minimum similarity are not edges, and disconnected parts are
+always split. Across a door or a wall, the two sides share little; at any point of a path in the
+open, the nodes on both sides share about as much as neighbors do. The lowest normalized cut among the clear positions
+is taken; a part with low cuts but none clear is kept whole and flagged as unclear (``submap_flags``).
+
 A higher ``--max-ncut`` (e.g. 0.5) splits the map into more, smaller submaps: ``level-walls --by-submap`` then follows
 a tilt that changes faster from place to place, at the cost of noisier estimates per submap and of more floor
 thickness where neighboring submaps disagree.
 
-The output YAML holds, per node, its keyframe and submap; the edges between nodes with their similarity; and per
-keyframe, its submap and links. The keyframe count must match the simple-map it is used with.
+The output is the input simple-map with the place of each keyframe in its metadata, the ``place`` entry of the
+`MOLA keyframe metadata <https://docs.mola-slam.org/latest/simplemap-keyframe-metadata.html>`_: the submap id, its flags
+(``unpartitioned`` for a part kept whole without a clear cut; other producers may also write ``closed``), and a hash of
+the graph options (see ``--by-submap`` above). Every other metadata entry is kept as it was. In C++, ``write_keyframe_places()`` writes them,
+and ``simplemap_partition_from_places()`` reads them back and builds their graph again. Files the keyframes refer to
+(``<input>_Images/``, e.g. lazy-loaded scans or images) are not copied: link or copy that directory as
+``<output>_Images/``.
+
+The same functions build partitions live, as a map grows (e.g. a mapper's keyframes): the overlap graph takes
+signature updates of existing nodes when their poses change (``KeyframeOverlapGraph::update_nodes()``, with
+``keep_signatures``), the keyframe signature is public (``keyframe_signature_from_observations()``), and
+``spectral_partition()`` can start the eigen solver from the vectors of the previous call (``GraphPartitionWarmStart``),
+which makes a re-cut of a long, slowly converging graph that grew a little several times cheaper.
 
 |
 
@@ -290,6 +319,7 @@ Extracts part of a simple-map, leaving only those key-frames that lie within a g
 
     sm-cli trim <filename> --min-corner "[xmin ymin zmin]" --max-corner "[xmax ymax zmax]" --output <OUTPUT.simplemap>
 
+Keyframes keep their metadata, place ids included (a place may then be only partly in the output).
 
 |
 
@@ -301,3 +331,6 @@ so the maps should be already aligned beforehand, or the resulting simple-map be
 .. code-block:: bash
 
     sm-cli join <filename_1> [<filename_2> ...] --output <MERGED.simplemap>
+
+Keyframes keep their metadata, but the place ids stored in it (``sm-cli partition``) are renumbered: those of each
+map follow the largest one of the maps before it, so places of different maps never share an id.

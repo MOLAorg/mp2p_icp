@@ -60,7 +60,7 @@ struct cli_flags
     std::string arg_windows_out;
     std::string arg_input_tum;
     std::string arg_output_tum;
-    std::string arg_by_submap;
+    bool        arg_by_submap        = false;
     double      arg_max_link_length  = 5.0;
     double      arg_link_weight      = 10.0;
     double      arg_up_step_sigma    = 0.3;
@@ -73,6 +73,7 @@ struct cli_flags
     double      arg_overlap_max_range  = 0;
     double      arg_overlap_decimation = 0.1;
     double      arg_max_ncut           = 0.2;
+    double      arg_max_cut_contrast   = 0;
     size_t      arg_min_submap_nodes   = 5;
     std::string arg_output_colored_map;
 
@@ -163,9 +164,9 @@ struct cli_flags
             "the same correction as the keyframes, e.g. the dense path of the run");
         cmd.add_option(
             "--output-tum", arg_output_tum, "level-walls: where to save the leveled --input-tum");
-        cmd.add_option(
+        cmd.add_flag(
             "--by-submap", arg_by_submap,
-            "level-walls: level each submap of this partition file (from `sm-cli partition`) "
+            "level-walls: level each place stored in the keyframes (by `sm-cli partition`) "
             "on its own, with a correction that depends on place, not on time");
         cmd.add_option(
             "--max-link-length", arg_max_link_length,
@@ -205,6 +206,10 @@ struct cli_flags
             "--max-ncut", arg_max_ncut,
             "partition: split a group of keyframes only if the normalized cut is at most this");
         cmd.add_option(
+            "--max-cut-contrast", arg_max_cut_contrast,
+            "partition: split only where no edge of the graph across the cut is stronger than "
+            "this fraction of what a node typically shares with its best neighbor (0: no test)");
+        cmd.add_option(
             "--min-submap-nodes", arg_min_submap_nodes,
             "partition: fewest sampled keyframes on each side of a split");
         cmd.add_option(
@@ -227,11 +232,18 @@ int  commandInfo();  // "info"
 int  commandLevel();  // "level"
 int  commandLevelWalls();  // "level-walls"
 int  commandPartition();  // "partition"
-int  commandTrim();  // "trim"
-int  commandJoin();  // "join"
-int  commandTf();  // "tf"
-int  commandExportKF();  // "export-keyframes"
-int  commandExportRawlog();  // "export-rawlog"
+
+namespace mp2p_icp_filters
+{
+struct SimplemapPartitionParams;
+}
+/// The partition parameters given in the command line ("partition:" options)
+mp2p_icp_filters::SimplemapPartitionParams partitionParamsFromCli();
+int                                        commandTrim();  // "trim"
+int                                        commandJoin();  // "join"
+int                                        commandTf();  // "tf"
+int                                        commandExportKF();  // "export-keyframes"
+int                                        commandExportRawlog();  // "export-rawlog"
 
 mrpt::maps::CSimpleMap read_input_sm_from_cli(const std::string& fil);
 

@@ -23,6 +23,7 @@
 #include <mp2p_icp/update_velocity_buffer_from_obs.h>
 #endif
 
+#include <mp2p_icp/keyframe_metadata.h>
 #include <mrpt/containers/yaml.h>
 #include <mrpt/obs/CObservationComment.h>
 
@@ -33,31 +34,48 @@
 bool mp2p_icp::update_velocity_buffer_from_obs(
     mola::imu::LocalVelocityBuffer& localVelocityBuffer, const mrpt::obs::CObservation::Ptr& obs)
 {
-    auto obsComment = std::dynamic_pointer_cast<mrpt::obs::CObservationComment>(obs);
-    if (!obsComment)
+    if (!obs)
     {
         return false;
     }
-
-    const auto commentYaml = [&]()
+    auto commentYaml = mp2p_icp::parse_keyframe_metadata(*obs);
+    if (!commentYaml)
     {
+        const auto* c = dynamic_cast<const mrpt::obs::CObservationComment*>(obs.get());
+        if (!c)
+        {
+            return false;
+        }
+        if (c->sensorLabel == mp2p_icp::KEYFRAME_METADATA_LABEL)
+        {
+            std::cerr << "Error: the keyframe metadata comment is not a YAML map" << std::endl;
+            return false;
+        }
+        // A comment without the label (other tools, older files): a YAML map
+        // with the buffer is used too
         try
         {
-            return mrpt::containers::yaml::FromText(obsComment->text);
+            auto y = mrpt::containers::yaml::FromText(c->text);
+            if (y.isMap())
+            {
+                commentYaml = std::move(y);
+            }
         }
-        catch (const std::exception& e)
+        catch (const std::exception&)
         {
-            std::cerr << "Error parsing YAML in comment: " << e.what() << std::endl;
-            return mrpt::containers::yaml();
+            // Not YAML: not a buffer
         }
-    }();
-
-    if (!commentYaml.isMap() || !commentYaml.has("local_velocity_buffer"))
+        if (!commentYaml)
+        {
+            return false;
+        }
+    }
+    if (!commentYaml->has("local_velocity_buffer"))
     {
         return false;
     }
 
-    const auto lvb = commentYaml["local_velocity_buffer"];
+    const auto lvb = (*commentYaml)["local_velocity_buffer"];
     if (!lvb.isMap())
     {
         std::cerr << "Error: 'local_velocity_buffer' field is not a map!" << std::endl;

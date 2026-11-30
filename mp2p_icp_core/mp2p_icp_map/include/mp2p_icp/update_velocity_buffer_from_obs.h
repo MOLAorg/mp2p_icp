@@ -31,25 +31,19 @@ namespace mp2p_icp
 /**
  * @brief Updates a LocalVelocityBuffer instance from a given observation.
  *
- * This function inspects the provided MRPT observation and, if it contains
- * a YAML-encoded comment with a `"local_velocity_buffer"` section, parses
- * and loads that data into the given `mola::LocalVelocityBuffer` object.
+ * This function inspects the provided MRPT observation and, if it is a
+ * CObservationComment whose text is a YAML map with a `"local_velocity_buffer"`
+ * entry, parses and loads that data into the given `mola::LocalVelocityBuffer`
+ * object. That is normally the keyframe metadata comment (keyframe_metadata.h:
+ * sensorLabel `metadata`), but comments with other labels are read too. When a
+ * keyframe may hold both, try its `metadata` comment first (as sm2mm() does).
  *
  * This is a required step in sm2mm() and may be reused in other parts
  * while parsing simple-maps and there is a need to run deskew filters.
  *
- * - Observations of type `mrpt::obs::CObservationComment` may include
- *   auxiliary YAML data under the key `"local_velocity_buffer"`.
- * - This function safely checks for that data, parses it, and updates
- *   the `localVelocityBuffer` contents accordingly.
- * - If the observation is not a comment, or does not contain valid YAML,
- *   or lacks the `"local_velocity_buffer"` entry, the function silently
- *   returns without modifying `localVelocityBuffer`.
- *
- * Error handling:
- * - YAML parsing errors or malformed data structures are caught internally.
- * - In such cases, the function prints an error message to `std::cerr` and
- *   leaves `localVelocityBuffer` unmodified.
+ * If the observation is not the keyframe metadata, or it lacks a valid
+ * `"local_velocity_buffer"` entry, `localVelocityBuffer` is left unmodified
+ * (malformed entries are reported to `std::cerr`).
  *
  * @note This functionality is only available if
  *       `MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION` is defined at compile time.

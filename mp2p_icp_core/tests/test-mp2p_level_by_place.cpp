@@ -16,6 +16,7 @@
  * @brief  Unit tests for simple-map partitions and leveling by place
  */
 
+#include <mp2p_icp/keyframe_metadata.h>
 #include <mp2p_icp_filters/estimate_up_from_normals.h>
 #include <mp2p_icp_filters/level_by_place.h>
 #include <mp2p_icp_filters/simplemap_partition.h>
@@ -169,34 +170,155 @@ void test_partition_two_rooms(bool oriented)
         ASSERT_EQUAL_(part.keyframe_submap[k], inB ? 1U : 0U);
     }
 
-    // File round trip:
-    const auto file = mrpt::system::getTempFileName() + ".yaml";
-    part.save_to_file(file);
-    const auto back = SimplemapPartition::load_from_file(file);
-    ASSERT_(back.keyframe_submap == part.keyframe_submap);
-    ASSERT_(back.node_keyframe == part.node_keyframe);
-    ASSERT_(back.node_submap == part.node_submap);
-    ASSERT_(back.node_voxels == part.node_voxels);
-    ASSERT_EQUAL_(back.node_edges.size(), part.node_edges.size());
-    ASSERT_EQUAL_(back.map_fingerprint, part.map_fingerprint);
-    ASSERT_EQUAL_(back.map_fingerprint, simplemap_fingerprint(sm));
-    for (size_t e = 0; e < back.node_edges.size(); e++)
+    // Places stored in the keyframes, and the partition read back from them:
     {
-        ASSERT_EQUAL_(back.node_edges[e].i, part.node_edges[e].i);
-        ASSERT_EQUAL_(back.node_edges[e].j, part.node_edges[e].j);
-        ASSERT_NEAR_(back.node_edges[e].w, part.node_edges[e].w, 1e-5);
-    }
-    ASSERT_EQUAL_(back.keyframe_links.size(), part.keyframe_links.size());
-    for (size_t k = 0; k < back.keyframe_links.size(); k++)
-    {
-        ASSERT_EQUAL_(back.keyframe_links[k].size(), part.keyframe_links[k].size());
-        for (size_t l = 0; l < back.keyframe_links[k].size(); l++)
+        auto       withPlaces = sm;
+        const auto hash       = partition_params_hash(p);
+        write_keyframe_places(withPlaces, part, hash);
+        // The input map is not changed:
+        ASSERT_(!KeyframePlace::FromKeyframe(*sm.get(0).sf));
+        for (size_t k = 0; k < withPlaces.size(); k++)
         {
-            ASSERT_EQUAL_(back.keyframe_links[k][l].first, part.keyframe_links[k][l].first);
-            ASSERT_NEAR_(back.keyframe_links[k][l].second, part.keyframe_links[k][l].second, 1e-5);
+            const auto place = KeyframePlace::FromKeyframe(*withPlaces.get(k).sf);
+            ASSERT_(place);
+            ASSERT_EQUAL_(place->id, part.keyframe_submap[k]);
+            ASSERT_EQUAL_(place->flags, 0U);
+            ASSERT_EQUAL_(place->params_hash, hash);
+        }
+        const auto back = simplemap_partition_from_places(withPlaces, p);
+        ASSERT_(back.keyframe_submap == part.keyframe_submap);
+        ASSERT_(back.node_keyframe == part.node_keyframe);
+        ASSERT_(back.node_submap == part.node_submap);
+        ASSERT_(back.node_voxels == part.node_voxels);
+        ASSERT_EQUAL_(back.node_edges.size(), part.node_edges.size());
+        for (size_t e = 0; e < back.node_edges.size(); e++)
+        {
+            ASSERT_EQUAL_(back.node_edges[e].i, part.node_edges[e].i);
+            ASSERT_EQUAL_(back.node_edges[e].j, part.node_edges[e].j);
+            ASSERT_EQUAL_(back.node_edges[e].w, part.node_edges[e].w);
+        }
+        ASSERT_(back.keyframe_links == part.keyframe_links);
+        ASSERT_((back.submap_ids == std::vector<uint32_t>{0, 1}));
+        ASSERT_((back.submap_flags == std::vector<uint32_t>{0, 0}));
+
+        // Stable ids and flags (as a live partition writes them), sparse ids,
+        // and keyframes without a place:
+        auto withIds         = part;
+        withIds.submap_ids   = {7, 3};
+        withIds.submap_flags = {
+            SimplemapPartition::SUBMAP_CLOSED,
+            SimplemapPartition::SUBMAP_UNCLEAR | SimplemapPartition::SUBMAP_CLOSED};
+        write_keyframe_places(withPlaces, withIds, 0);
+        const auto y = mp2p_icp::get_keyframe_metadata(*withPlaces.get(0).sf);
+        ASSERT_(y && (*y)["place"]["flags"].isSequence());
+        ASSERT_EQUAL_((*y)["place"]["flags"].asSequence().size(), 1UL);
+        const auto first = KeyframePlace::FromKeyframe(*withPlaces.get(0).sf);
+        ASSERT_(first && first->id == 7 && first->flags == SimplemapPartition::SUBMAP_CLOSED);
+        // A keyframe of the second submap loses its place: it takes that of its
+        // neighbor in the sequence.
+        {
+            auto& kf = withPlaces.get(20);
+            auto  sf = std::make_shared<mrpt::obs::CSensoryFrame>(*kf.sf);
+            mp2p_icp::set_keyframe_metadata(*sf, KEYFRAME_PLACE_KEY, mrpt::containers::yaml());
+            kf.sf = sf;
+        }
+        const auto backIds = simplemap_partition_from_places(withPlaces, p);
+        // Submaps in increasing id order:
+        ASSERT_((backIds.submap_ids == std::vector<uint32_t>{3, 7}));
+        ASSERT_(
+            (backIds.submap_flags ==
+             std::vector<uint32_t>{
+                 SimplemapPartition::SUBMAP_UNCLEAR | SimplemapPartition::SUBMAP_CLOSED,
+                 SimplemapPartition::SUBMAP_CLOSED}));
+        for (size_t k = 0; k < sm.size(); k++)
+        {
+            ASSERT_EQUAL_(backIds.keyframe_submap[k], 1U - part.keyframe_submap[k]);
+        }
+
+        // A place none of whose keyframes is sampled as a node gets a node, so
+        // its estimate reaches the up field:
+        {
+            size_t lone = 0;
+            while (std::find(part.node_keyframe.begin(), part.node_keyframe.end(), lone) !=
+                   part.node_keyframe.end())
+            {
+                lone++;
+            }
+            ASSERT_LT_(lone, sm.size());
+            auto&         kf = withPlaces.get(lone);
+            auto          sf = std::make_shared<mrpt::obs::CSensoryFrame>(*kf.sf);
+            KeyframePlace pl;
+            pl.id = 99;
+            mp2p_icp::set_keyframe_metadata(*sf, KEYFRAME_PLACE_KEY, pl.to_yaml());
+            kf.sf           = sf;
+            const auto with = simplemap_partition_from_places(withPlaces, p);
+            const auto s99  = static_cast<uint32_t>(
+                std::find(with.submap_ids.begin(), with.submap_ids.end(), 99U) -
+                with.submap_ids.begin());
+            ASSERT_LT_(s99, with.submap_ids.size());
+            ASSERT_EQUAL_(with.node_keyframe.size(), part.node_keyframe.size() + 1);
+            ASSERT_(
+                std::find(with.node_submap.begin(), with.node_submap.end(), s99) !=
+                with.node_submap.end());
+        }
+
+        // Unknown flags, of any type, are ignored; the hash covers the graph
+        // options only
+        {
+            const auto md = mrpt::containers::yaml::FromText(
+                "place:\n  id: 4\n  flags: [closed, 3, {a: 1}, future]\n  params_hash: 9\n");
+            const auto pl = KeyframePlace::FromMetadata(md);
+            ASSERT_(pl && pl->id == 4 && pl->flags == SimplemapPartition::SUBMAP_CLOSED);
+            ASSERT_(!KeyframePlace::FromMetadata(
+                mrpt::containers::yaml::FromText("place:\n  id: 4294967296\n")));
+            auto q                       = p;
+            q.partition.max_cut_contrast = 0.5;
+            q.partition.max_ncut         = 0.4;
+            ASSERT_EQUAL_(partition_params_hash(q), partition_params_hash(p));
+            q.sample_distance = p.sample_distance + 1;
+            ASSERT_(partition_params_hash(q) != partition_params_hash(p));
+        }
+
+        // Without any place:
+        bool thrown = false;
+        try
+        {
+            (void)simplemap_partition_from_places(sm, p);
+        }
+        catch (const std::exception&)
+        {
+            thrown = true;
+        }
+        ASSERT_(thrown);
+    }
+
+    // The public signature and node rule are the ones partition_simplemap() uses:
+    {
+        KeyframeOverlapGraph  g(p.graph);
+        const auto            pipeline = decimated_keyframes_pipeline(p.decimation_voxel);
+        mrpt::poses::CPose3D  last;
+        std::vector<uint32_t> nodes;
+        for (size_t k = 0; k < sm.size(); k++)
+        {
+            const auto& [pose, sf, twist] = sm.get(k);
+            const auto robot              = pose->getMeanVal();
+            if (k > 0 && !keyframe_is_node(last, robot, p))
+            {
+                continue;
+            }
+            last = robot;
+            nodes.push_back(static_cast<uint32_t>(k));
+            g.add_node(keyframe_signature_from_observations(*sf, robot, pipeline, p.signature));
+        }
+        ASSERT_(nodes == part.node_keyframe);
+        ASSERT_EQUAL_(g.edges().size(), part.node_edges.size());
+        for (size_t e = 0; e < g.edges().size(); e++)
+        {
+            ASSERT_EQUAL_(g.edges()[e].i, part.node_edges[e].i);
+            ASSERT_EQUAL_(g.edges()[e].j, part.node_edges[e].j);
+            ASSERT_EQUAL_(g.edges()[e].w, part.node_edges[e].w);
         }
     }
-    mrpt::system::deleteFile(file);
 
     // Same result with a single thread:
 #if defined(MP2P_TEST_HAS_TBB)

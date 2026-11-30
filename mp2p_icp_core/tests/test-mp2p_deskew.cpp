@@ -20,6 +20,9 @@
  */
 
 #include <mp2p_icp/metricmap.h>
+#if MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION
+#include <mp2p_icp/update_velocity_buffer_from_obs.h>
+#endif
 #include <mp2p_icp_filters/FilterDeskew.h>
 #include <mp2p_icp_filters/sm2mm.h>
 #include <mrpt/maps/CGenericPointsMap.h>
@@ -31,6 +34,7 @@
 #include <mrpt/poses/CPose3DInterpolator.h>
 
 #include <random>
+#include <sstream>
 
 namespace
 {
@@ -663,6 +667,41 @@ filters:
     return result;
 }
 
+#if MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION
+// The velocity buffer is read from the keyframe metadata comment, and from
+// comments without that label (other tools, older files); not from text that
+// is not a YAML map.
+void test_velocity_buffer_from_comments()
+{
+    mola::imu::LocalVelocityBuffer src;
+    src.add_angular_velocity(0.0, {0.1, 0.2, 0.3});
+    mrpt::containers::yaml y   = mrpt::containers::yaml::Map();
+    y["local_velocity_buffer"] = src.toYAML();
+    std::stringstream ss;
+    ss << y;
+
+    const auto comment = [&](const std::string& label, const std::string& text)
+    {
+        auto c         = mrpt::obs::CObservationComment::Create();
+        c->sensorLabel = label;
+        c->text        = text;
+        return c;
+    };
+    for (const char* label : {"metadata", "", "other"})
+    {
+        mola::imu::LocalVelocityBuffer lvb;
+        ASSERT_(mp2p_icp::update_velocity_buffer_from_obs(lvb, comment(label, ss.str())));
+        ASSERT_EQUAL_(lvb.get_angular_velocities().size(), 1UL);
+    }
+    mola::imu::LocalVelocityBuffer lvb;
+    ASSERT_(!mp2p_icp::update_velocity_buffer_from_obs(lvb, comment("", "not: [ yaml")));
+    ASSERT_(!mp2p_icp::update_velocity_buffer_from_obs(lvb, comment("", "a: 1\n")));
+    ASSERT_(!mp2p_icp::update_velocity_buffer_from_obs(lvb, comment("metadata", "- 1\n")));
+    ASSERT_(lvb.get_angular_velocities().empty());
+    std::cout << "Velocity buffer from labeled and unlabeled comments: OK\n";
+}
+#endif
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
@@ -670,6 +709,9 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
     int num_errors = 0;
     try
     {
+#if MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION
+        test_velocity_buffer_from_comments();
+#endif
         std::vector<mp2p_icp_filters::MotionCompensationMethod> methods = {
             mp2p_icp_filters::MotionCompensationMethod::None,
             mp2p_icp_filters::MotionCompensationMethod::Linear};
