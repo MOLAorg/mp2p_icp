@@ -21,6 +21,7 @@
 #include <mrpt/obs/CObservationComment.h>
 #include <mrpt/obs/CObservationIMU.h>
 #include <mrpt/system/datetime.h>
+#include <mrpt/version.h>
 
 #include <iostream>
 #include <sstream>
@@ -179,7 +180,23 @@ void test_strings_read_back()
           "plain words", "closed"})
     {
         mrpt::obs::CSensoryFrame sf;
-        set_keyframe_metadata(sf, "s", mrpt::containers::yaml(str), mrpt::Clock::fromDouble(1.0));
+        try
+        {
+            set_keyframe_metadata(
+                sf, "s", mrpt::containers::yaml(str), mrpt::Clock::fromDouble(1.0));
+        }
+        catch (const std::exception&)
+        {
+            // Never written wrong: refused, and nothing changed. Released MRPT
+            // parsers before 3.7 type some quoted scalars by their contents,
+            // so those strings cannot be stored there.
+            ASSERT_(!find_keyframe_metadata_obs(sf));
+#if MRPT_VERSION >= 0x030700
+            THROW_EXCEPTION("Could not store the string '" + str + "'");
+#else
+            continue;
+#endif
+        }
         const auto md = get_keyframe_metadata(sf);
         ASSERT_(md);
         ASSERT_EQUAL_((*md)["s"].node().typeName(), std::string("scalar(std::string)"));
