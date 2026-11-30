@@ -506,7 +506,8 @@ std::optional<KeyframePlace> KeyframePlace::FromMetadata(const mrpt::containers:
         p.id = u32(y["id"].as<uint64_t>());
         if (y.has("flags") && y["flags"].isSequence())
         {
-            for (const auto& f : y["flags"].asSequence())
+            const auto flags = y["flags"];
+            for (const auto& f : flags.asSequence())
             {
                 // Unknown flags, of any type, are ignored
                 const auto* sc   = std::get_if<mrpt::containers::yaml::scalar_t>(&f.d);

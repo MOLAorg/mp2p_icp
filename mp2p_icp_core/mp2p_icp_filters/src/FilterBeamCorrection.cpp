@@ -128,7 +128,8 @@ void FilterBeamCorrection::Parameters::load_from_yaml(
             if (sensor.empty())
             {
                 // The only sensor with a per-beam table:
-                for (const auto& [k, v] : doc["sensors"].asMap())
+                const auto sensors = doc["sensors"];
+                for (const auto& [k, v] : sensors.asMap())
                 {
                     const mrpt::containers::yaml s(v);
                     if (s.has("intrinsics") && s["intrinsics"].isMap() &&

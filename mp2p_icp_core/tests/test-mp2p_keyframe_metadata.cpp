@@ -116,18 +116,18 @@ void test_legacy_without_version()
     {
         for (const auto& value : {mrpt::containers::yaml(1), mrpt::containers::yaml()})
         {
-            auto sf       = keyframeWith(text);
+            auto sfV      = keyframeWith(text);
             bool refused2 = false;
             try
             {
-                set_keyframe_metadata(sf, "version", value);
+                set_keyframe_metadata(sfV, "version", value);
             }
             catch (const std::exception&)
             {
                 refused2 = true;
             }
             ASSERT_(refused2);
-            ASSERT_EQUAL_(textOf(sf), text);
+            ASSERT_EQUAL_(textOf(sfV), text);
         }
     }
 
