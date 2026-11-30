@@ -76,11 +76,7 @@ mrpt::maps::CGenericPointsMap::Ptr createTestPointCloudWithRings()
 
 const auto* get_ring_channel(const mrpt::maps::CGenericPointsMap::Ptr& pts)
 {
-#if MRPT_VERSION >= 0x020f04  // 2.15.4
     return pts->getPointsBufferRef_uint16_field(mp2p_icp_filters::POINT_FIELD_RING_ID);
-#else
-    return pts->getPointsBufferRef_uint_field(mp2p_icp_filters::POINT_FIELD_RING_ID);
-#endif
 }
 
 void test_keep_rings_list()

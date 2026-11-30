@@ -23,7 +23,6 @@
 #include <mp2p_icp_filters/FilterSOR.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/maps/CSimplePointsMap.h>
-#include <mrpt/version.h>
 
 #include <iostream>
 
@@ -31,7 +30,6 @@ using namespace mp2p_icp_filters;
 
 namespace
 {
-#if MRPT_VERSION >= 0x020f04  // 2.15.4
 void Test_SOR()
 {
     // 1. Create a test point cloud
@@ -82,19 +80,14 @@ void Test_SOR()
     outliers->getPoint(0, ox, oy, oz);
     ASSERT_EQUAL_(ox, 100.0f);
 }
-#endif
 }  // namespace
 
 int main()
 {
     try
     {
-#if MRPT_VERSION >= 0x020f04  // 2.15.4
         Test_SOR();
         std::cout << "FilterSOR Unit Test Passed! ✅\n";
-#else
-        std::cout << "DISABLED TEST: Requires MRPT>=2.15.4" << std::endl;
-#endif
     }
     catch (const std::exception& e)
     {

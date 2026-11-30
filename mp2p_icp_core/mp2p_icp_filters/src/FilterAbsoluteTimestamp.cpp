@@ -23,7 +23,6 @@
 #include <mrpt/containers/yaml.h>
 #include <mrpt/maps/CPointsMap.h>
 #include <mrpt/system/datetime.h>
-#include <mrpt/version.h>
 
 #include <stdexcept>
 
@@ -73,7 +72,7 @@ void FilterAbsoluteTimestamp::filter(mp2p_icp::metric_map_t& inOut) const
     }
 
     // Ensure the field exists and get a reference to the buffer
-#if MRPT_VERSION >= 0x020f04 && defined MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION
+#if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
     const double refTimeSec = ps->localVelocityBuffer.get_reference_zero_time();
 
     // 3. Register and populate the new double channel
@@ -106,6 +105,6 @@ void FilterAbsoluteTimestamp::filter(mp2p_icp::metric_map_t& inOut) const
         absT[i] = refTimeSec + static_cast<double>(relT[i]);
     }
 #else
-    THROW_EXCEPTION("This filter requires MRPT>=2.15.4 and mola_imu_preintegration module.");
+    THROW_EXCEPTION("This filter requires the mola_imu_preintegration module.");
 #endif
 }

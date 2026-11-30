@@ -25,17 +25,15 @@
 #include <mrpt/math/CMatrixDynamic.h>
 #include <mrpt/obs/CObservationPointCloud.h>
 #include <mrpt/system/filesystem.h>
-#include <mrpt/version.h>
 
 #include <CLI/CLI.hpp>
 #include <optional>
 
 const char* VALID_FORMATS = "(xyz|xyzi|xyzirt|xyzrgb|xyzrgb_normalized)";
 
-// Replicated here from CGenericPointsMap until MRPT 2.15.3 is minimum required version:
-constexpr static const char* POINT_FIELD_INTENSITY = "intensity";
-constexpr static const char* POINT_FIELD_RING_ID   = "ring";
-constexpr static const char* POINT_FIELD_TIMESTAMP = "t";
+constexpr auto POINT_FIELD_INTENSITY = mrpt::maps::CPointsMap::POINT_FIELD_INTENSITY;
+constexpr auto POINT_FIELD_RING_ID   = mrpt::maps::CPointsMap::POINT_FIELD_RING_ID;
+constexpr auto POINT_FIELD_TIMESTAMP = mrpt::maps::CPointsMap::POINT_FIELD_TIMESTAMP;
 
 using namespace std::string_literals;
 

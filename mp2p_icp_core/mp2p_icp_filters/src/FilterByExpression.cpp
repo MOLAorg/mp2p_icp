@@ -21,7 +21,6 @@
 #include <mp2p_icp_filters/FilterByExpression.h>
 #include <mp2p_icp_filters/GetOrCreatePointLayer.h>
 #include <mrpt/containers/yaml.h>
-#include <mrpt/version.h>
 
 IMPLEMENTS_MRPT_OBJECT(FilterByExpression, mp2p_icp_filters::FilterBase, mp2p_icp_filters)
 
@@ -54,7 +53,6 @@ void FilterByExpression::initialize_filter(const mrpt::containers::yaml& c)
 
 void FilterByExpression::update_expression_bindings(const mrpt::maps::CPointsMap& pc) const
 {
-#if MRPT_VERSION >= 0x020f04  // 2.15.4
     // Create a set of current field names for comparison
     std::set<std::string> current_fields;
     for (const auto& l :
@@ -83,16 +81,10 @@ void FilterByExpression::update_expression_bindings(const mrpt::maps::CPointsMap
     // Compile
     expr_.compile(params.expression, var_values_, "FilterByExpression (" + FilterBase::name + ")");
     cached_field_names_ = std::move(current_fields);
-#else
-    (void)pc;
-    THROW_EXCEPTION("This class requires MRPT>=2.15.4");
-#endif
 }
 
 void FilterByExpression::filter(mp2p_icp::metric_map_t& inOut) const
 {
-#if MRPT_VERSION >= 0x020f04  // 2.15.4
-
     checkAllParametersAreRealized();
 
     // In:
@@ -231,8 +223,4 @@ void FilterByExpression::filter(mp2p_icp::metric_map_t& inOut) const
     MRPT_LOG_DEBUG_FMT(
         "FilterByExpression: %zu points passed filter, %zu points did not pass, for expresion: %s",
         passCount, notPassCount, params.expression.c_str());
-#else
-    (void)inOut;
-    THROW_EXCEPTION("This class requires MRPT>=2.15.4");
-#endif
 }

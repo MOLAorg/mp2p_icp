@@ -122,7 +122,7 @@ using RepTree = nanoflann::KDTreeSingleIndexAdaptor<
 /// depend on the number of threads).
 nanoflann::KDTreeSingleIndexAdaptorParams tree_params()
 {
-#if NANOFLANN_VERSION >= 0x150 && defined(MP2P_HAS_TBB)
+#if defined(MP2P_HAS_TBB)
     // Same limit as the TBB loops: the arena, and any global_control in force.
     const std::size_t nThreads = std::min(
         static_cast<std::size_t>(std::max(1, tbb::this_task_arena::max_concurrency())),
@@ -759,9 +759,6 @@ PlaneSegmentationResult segment_planes(
     // 3) Normals of the representatives, and the neighbor graph.
     const RepCloud repCloud{rep};
     RepTree        tree(3, repCloud, tree_params());
-#if NANOFLANN_VERSION < 0x150
-    tree.buildIndex();  // newer versions build it in the constructor
-#endif
 
     const std::size_t     K = p.normal_knn;
     const std::size_t     G = K - 1;  // graph slots: neighbors except itself

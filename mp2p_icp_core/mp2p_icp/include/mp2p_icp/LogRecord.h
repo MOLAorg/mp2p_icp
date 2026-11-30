@@ -24,11 +24,9 @@
 #include <mp2p_icp/Parameters.h>
 #include <mp2p_icp/Results.h>
 #include <mp2p_icp/metricmap.h>
+#include <mrpt/io/compression_options.h>
 #include <mrpt/poses/CPose3DPDFGaussianInf.h>
 #include <mrpt/serialization/CSerializable.h>
-#if MRPT_VERSION >= 0x020f07
-#include <mrpt/io/compression_options.h>
-#endif
 
 #include <cstdint>
 #include <optional>
@@ -97,13 +95,9 @@ class LogRecord : public mrpt::serialization::CSerializable
      *  using on-the-fly GZIP compression.
      * \return true on success.
      */
-#if MRPT_VERSION >= 0x020f07
     [[nodiscard]] bool save_to_file(
         const std::string&                  fileName,
         const mrpt::io::CompressionOptions& co = {mrpt::io::CompressionType::Zstd}) const;
-#else
-    [[nodiscard]] bool save_to_file(const std::string& fileName) const;
-#endif
 
     /** Loads the record object from a file. See \save_to_file()
      * \return true on success.

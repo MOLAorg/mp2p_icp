@@ -39,7 +39,6 @@
 #include <mrpt/system/os.h>  // loadPluginModules()
 #include <mrpt/system/string_utils.h>  // unitsFormat()
 #include <mrpt/topography/conversions.h>
-#include <mrpt/version.h>
 #include <mrpt/viz/CArrow.h>
 #include <mrpt/viz/CGridPlaneXY.h>
 #include <mrpt/viz/CPointCloudColoured.h>
@@ -66,11 +65,10 @@ namespace
 constexpr const char* APP_NAME = "mm-viewer";
 
 // Small axis-corner gizmo viewports ("Map frame" / "ENU frame"), kept for parity with the old
-// nanogui app. NOTE: with MRPT 2.x, `mrpt::imgui::CImGuiSceneView::render()` only renders the
-// scene's "main" viewport, so these two extra viewports are created and kept up to date but are
-// not currently visible on screen. MRPT 3.x is expected to support rendering arbitrary named
-// viewports through the same mechanism, so this code is intentionally NOT removed -- it should
-// start working again, unmodified, once this project moves to MRPT 3.x.
+// nanogui app. NOTE: `mrpt::imgui::CImGuiSceneView::render()` only renders the scene's "main"
+// viewport, so these two extra viewports are created and kept up to date but are not currently
+// visible on screen. This code is intentionally NOT removed: it should start working, unmodified,
+// once CImGuiSceneView renders named viewports.
 constexpr const char* FIRST_MINI_VIEW_NAME  = "small-view-1";
 constexpr const char* SECOND_MINI_VIEW_NAME = "small-view-2";
 
@@ -456,7 +454,6 @@ try
             {
                 fields.insert(std::string(f));
             }
-#if MRPT_VERSION >= 0x020f03  // 2.15.3
             for (const auto& f : pts->getPointFieldNames_double())
             {
                 fields.insert(std::string(f));
@@ -465,7 +462,6 @@ try
             {
                 fields.insert(std::string(f));
             }
-#endif
         }
 
         if (fields.count("color_r") && fields.count("color_g") && fields.count("color_b"))
@@ -796,7 +792,7 @@ void renderSceneOverlay()
 }
 
 /** Creates the "Map frame"/"ENU frame" axis-corner gizmo viewports once. See the comment next to
- * FIRST_MINI_VIEW_NAME/SECOND_MINI_VIEW_NAME above: not currently rendered under MRPT 2.x. */
+ * FIRST_MINI_VIEW_NAME/SECOND_MINI_VIEW_NAME above: not currently rendered. */
 void ensureMiniCornerViewports()
 {
     if (!app.scene->getViewport(FIRST_MINI_VIEW_NAME))
@@ -854,7 +850,7 @@ void ensureMiniCornerViewports()
 
 /** Keeps the mini-corner viewport cameras/labels in sync with the main camera each frame.
  * See the comment next to FIRST_MINI_VIEW_NAME/SECOND_MINI_VIEW_NAME above: not currently
- * rendered under MRPT 2.x. */
+ * rendered. */
 void updateMiniCornerView()
 {
     auto gl_view1 = app.scene->getViewport(FIRST_MINI_VIEW_NAME);

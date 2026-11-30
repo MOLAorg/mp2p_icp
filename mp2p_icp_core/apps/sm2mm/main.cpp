@@ -26,18 +26,14 @@
 #include <mrpt/containers/yaml.h>
 #include <mrpt/core/Clock.h>
 #include <mrpt/io/CFileGZInputStream.h>
+#include <mrpt/io/compression_options.h>
 #include <mrpt/io/lazy_load_path.h>
 #include <mrpt/serialization/CArchive.h>
 #include <mrpt/system/COutputLogger.h>
 #include <mrpt/system/filesystem.h>
-#include <mrpt/version.h>
 
 #include <CLI/CLI.hpp>
 #include <optional>
-
-#if MRPT_VERSION >= 0x020f07
-#include <mrpt/io/compression_options.h>
-#endif
 
 // CLI flags:
 struct CLI_
@@ -50,9 +46,7 @@ struct CLI_
     std::string argPipeline;
     std::string arg_verbosity_level;
 
-#if MRPT_VERSION >= 0x020f07
     std::string arg_compression_method;
-#endif
 
     std::string arg_lazy_load_base_dir;
 
@@ -86,13 +80,11 @@ struct CLI_
         cmd.add_option(
             "-v,--verbosity", arg_verbosity_level,
             "Verbosity level: ERROR|WARN|INFO|DEBUG (Default: INFO)");
-#if MRPT_VERSION >= 0x020f07
         cmd.add_option(
             "--compression-method", arg_compression_method,
             "Compression method to use in the output metric map .mm file. "
             "Options: CompressionType::None|CompressionType::Gzip|CompressionType::Zstd. "
             "(Default: CompressionType::Zstd)");
-#endif
         cmd.add_option(
             "--externals-dir", arg_lazy_load_base_dir,
             "Lazy-load base directory for datasets with externally-stored observations");
@@ -260,20 +252,14 @@ void run_sm_to_mm(CLI_& cli)
     const auto filOut = cli.argOutput;
     std::cout << "[sm2mm] Writing metric map to: '" << filOut << "'..." << std::endl;
 
-#if MRPT_VERSION >= 0x020f07
     mrpt::io::CompressionOptions compOpts{mrpt::io::CompressionType::Zstd, 3 /*default level*/};
     if (!cli.arg_compression_method.empty())
     {
         using ct      = mrpt::typemeta::TEnumType<mrpt::io::CompressionType>;
         compOpts.type = ct::name2value(cli.arg_compression_method);
     }
-#endif
 
-#if MRPT_VERSION >= 0x020f07
     if (!mm.save_to_file(filOut, compOpts))
-#else
-    if (!mm.save_to_file(filOut))
-#endif
     {
         THROW_EXCEPTION_FMT("Error writing to target file '%s'", filOut.c_str());
     }

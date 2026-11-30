@@ -224,8 +224,8 @@ void processAutoPlay()
 }
 
 /** Creates the small XYZ axis-corner overlay viewport once. See the note in agents.md: not
- * currently rendered under MRPT 2.x (`CImGuiSceneView` only renders the "main" viewport), kept
- * for when this project moves to MRPT 3.x. */
+ * currently rendered (`CImGuiSceneView` only renders the "main" viewport), kept for when it
+ * renders named viewports. */
 void ensureMiniCornerViewport()
 {
     if (app.scene->getViewport(MINI_VIEW_NAME))
