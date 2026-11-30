@@ -265,9 +265,11 @@ How it works:
 - Every keyframe is linked to its most similar nodes, and joins the submap of the best one.
 
 A path in the open (a street, a field) has low normalized cuts anywhere along it but no clear one: its submaps are
-arbitrary segments. With ``--max-cut-contrast`` (e.g. 0.9), a split must also be clear: its cut at most that fraction
-of the typical cut inside each side (the median of the sweep cuts there). The lowest normalized cut among the clear
-positions is taken; a part with low cuts but none clear is kept whole and flagged as unclear (``submap_flags``).
+arbitrary segments. With ``--max-cut-contrast`` (e.g. 0.6), a split must also be clear: no pair of nodes across it may
+share more than that fraction of what a node typically shares with its most similar neighbor (the median over the
+nodes of their strongest edge). Across a door or a wall, the two sides share little; at any point of a path in the
+open, the nodes on both sides share about as much as neighbors do. The lowest normalized cut among the clear positions
+is taken; a part with low cuts but none clear is kept whole and flagged as unclear (``submap_flags``).
 
 A higher ``--max-ncut`` (e.g. 0.5) splits the map into more, smaller submaps: ``level-walls --by-submap`` then follows
 a tilt that changes faster from place to place, at the cost of noisier estimates per submap and of more floor

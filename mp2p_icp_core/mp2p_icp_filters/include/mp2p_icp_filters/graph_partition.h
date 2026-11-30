@@ -50,12 +50,13 @@ struct GraphPartitionParams
     /// Disconnected components are always split, whatever their size.
     std::size_t min_part_size = 5;
 
-    /// If > 0, a bisection is also accepted only if its cut is clear: its
-    /// weight at most this fraction of the typical cut inside each side (the
-    /// median of the sweep cuts on that side). A path of evenly overlapping
-    /// nodes (a walk in the open, a ring) has low normalized cuts anywhere but
-    /// no clear one: its parts are then kept whole and flagged as unclear
-    /// (GraphPartInfo). A door between two rooms is a clear cut. 0: no test.
+    /// If > 0, a bisection is also accepted only if its cut is clear: no edge
+    /// across it may be stronger than this fraction of the typical strongest
+    /// edge of a node (the median over the nodes of their strongest edge). Across
+    /// a door or a wall, the two sides share much less than neighbors usually
+    /// do; anywhere along a path in the open (a street, a field) they share
+    /// about as much. Parts with low normalized cuts but no clear one are kept
+    /// whole and flagged as unclear (GraphPartInfo). 0: no test.
     double max_cut_contrast = 0;
 
     /// Krylov subspace size of each Lanczos run for the Fiedler vector

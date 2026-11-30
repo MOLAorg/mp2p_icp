@@ -337,21 +337,94 @@ struct Split
     bool any_low = false;
 };
 
-// Median of v[first, last) (the upper one for an even count); `scratch` is reused
-double medianOf(
-    const std::vector<double>& v, size_t first, size_t last, std::vector<double>& scratch)
+// For each sweep position k (cut between order[k] and order[k+1]), the weight of
+// the strongest edge across it: an edge between positions p < q crosses the
+// cuts p..q-1. Edges in decreasing weight fill the positions not filled yet.
+std::vector<double> strongestCrossing(const Csr& g, const std::vector<size_t>& order)
 {
-    scratch.assign(
-        v.begin() + static_cast<std::ptrdiff_t>(first),
-        v.begin() + static_cast<std::ptrdiff_t>(last));
-    const auto mid = scratch.begin() + static_cast<std::ptrdiff_t>(scratch.size() / 2);
-    std::nth_element(scratch.begin(), mid, scratch.end());
+    const size_t        n = g.size();
+    std::vector<size_t> pos(n);
+    for (size_t k = 0; k < n; k++)
+    {
+        pos[order[k]] = k;
+    }
+    struct E
+    {
+        double w;
+        size_t p;
+        size_t q;
+    };
+    std::vector<E> es;
+    for (size_t u = 0; u < n; u++)
+    {
+        for (size_t e = g.start[u]; e < g.start[u + 1]; e++)
+        {
+            if (u < g.nbr[e])
+            {
+                es.push_back(
+                    {g.w[e], std::min(pos[u], pos[g.nbr[e]]), std::max(pos[u], pos[g.nbr[e]])});
+            }
+        }
+    }
+    std::sort(
+        es.begin(), es.end(),
+        [](const E& a, const E& b)
+        { return a.w > b.w || (a.w == b.w && (a.p < b.p || (a.p == b.p && a.q < b.q))); });
+    std::vector<double> out(n > 0 ? n - 1 : 0, 0.0);
+    // next[k]: the first position >= k not filled yet (path-compressed)
+    std::vector<size_t> next(out.size() + 1);
+    std::iota(next.begin(), next.end(), 0);
+    const auto find = [&](size_t k)
+    {
+        size_t r = k;
+        while (next[r] != r)
+        {
+            r = next[r];
+        }
+        while (next[k] != r)
+        {
+            const size_t up = next[k];
+            next[k]         = r;
+            k               = up;
+        }
+        return r;
+    };
+    for (const auto& e : es)
+    {
+        for (size_t k = find(e.p); k < e.q; k = find(k))
+        {
+            out[k]  = e.w;
+            next[k] = k + 1;
+        }
+    }
+    return out;
+}
+
+// The typical strongest edge of a node: the median over the nodes of the
+// weight of their strongest edge
+double typicalStrongestEdge(const Csr& g)
+{
+    std::vector<double> best(g.size(), 0.0);
+    for (size_t u = 0; u < g.size(); u++)
+    {
+        for (size_t e = g.start[u]; e < g.start[u + 1]; e++)
+        {
+            best[u] = std::max(best[u], g.w[e]);
+        }
+    }
+    if (best.empty())
+    {
+        return 0;
+    }
+    const auto mid = best.begin() + static_cast<std::ptrdiff_t>(best.size() / 2);
+    std::nth_element(best.begin(), mid, best.end());
     return *mid;
 }
 
 // Minimum normalized cut among the splits along the ordering of `f`, and with
 // maxContrast > 0, among the clear ones (see GraphPartitionParams::max_cut_contrast)
-// with a normalized cut of at most maxNcut.
+// with a normalized cut of at most maxNcut: those whose strongest crossing edge is
+// at most maxContrast times the typical strongest edge of a node.
 Split sweepCut(
     const Csr& g, const std::vector<double>& d, const std::vector<double>& f, size_t minSize,
     double maxNcut, double maxContrast)
@@ -415,21 +488,19 @@ Split sweepCut(
         best.any_low = !candidates.empty();
         best.found   = false;
         best.ncut    = std::numeric_limits<double>::infinity();
-        std::vector<double> scratch;
-        for (const size_t k : candidates)
+        if (!candidates.empty())
         {
-            // The typical cut inside each side: the sweep positions within it
-            const double ref = std::min(
-                k > 0 ? medianOf(cuts, 0, k, scratch) : std::numeric_limits<double>::infinity(),
-                k + 1 < cuts.size() ? medianOf(cuts, k + 1, cuts.size(), scratch)
-                                    : std::numeric_limits<double>::infinity());
-            const bool clear = std::isinf(ref) || cuts[k] <= maxContrast * ref;
-            if (clear)
+            const auto   crossing = strongestCrossing(g, order);
+            const double typical  = typicalStrongestEdge(g);
+            for (const size_t k : candidates)
             {
-                best.found = true;
-                best.ncut  = ncuts[k];
-                bestK      = k;
-                break;
+                if (crossing[k] <= maxContrast * typical)
+                {
+                    best.found = true;
+                    best.ncut  = ncuts[k];
+                    bestK      = k;
+                    break;
+                }
             }
         }
     }
