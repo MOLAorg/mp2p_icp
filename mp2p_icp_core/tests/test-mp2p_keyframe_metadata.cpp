@@ -224,6 +224,11 @@ void test_flow_map_and_errors()
     set_keyframe_metadata(pre, "a", mrpt::containers::yaml(1));
     ASSERT_EQUAL_(textOf(pre), std::string("# generated\na: 1\n"));
 
+    // A block scalar without a final line break stays last, as it was
+    auto lit = keyframeWith("a: 1\nnote: |\n  keep");
+    set_keyframe_metadata(lit, "place", mrpt::containers::yaml(1));
+    ASSERT_EQUAL_(textOf(lit), std::string("a: 1\nplace: 1\nnote: |\n  keep"));
+
     // Invalid YAML is refused, even with a block-map shape
     for (const char* bad : {"a: [\n", "- 1\n- 2\n"})
     {

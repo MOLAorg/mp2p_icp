@@ -624,6 +624,7 @@ SimplemapPartition simplemap_partition_from_places(
         size_t             last = 0;
         for (size_t k = 0; k < N; k++)
         {
+            ASSERTMSG_(sm.get(k).pose, mrpt::format("Keyframe %zu has no pose", k));
             const auto p = sm.get(k).pose->getMeanVal();
             if (k == 0 || keyframe_is_node(sm.get(last).pose->getMeanVal(), p, params))
             {

@@ -311,33 +311,44 @@ std::string textWith(
     {
         checkIsMap(text);
     }
-    std::string out    = preamble;
-    const auto  append = [&out](const std::string& t)
+    std::vector<std::string> pieces;
+    bool                     set = false;
+    for (const auto& e : entries)
+    {
+        if (e.key != key)
+        {
+            pieces.push_back(e.text);
+            continue;
+        }
+        // Only the first one, if repeated:
+        if (!set && !value.isNullNode())
+        {
+            pieces.push_back(entryText(key, value));
+        }
+        set = true;
+    }
+    if (!set && !value.isNullNode())
+    {
+        // A last entry without a final line break stays last: a line break
+        // would change the value of a block scalar
+        const auto t = entryText(key, value);
+        if (!pieces.empty() && pieces.back().back() != '\n')
+        {
+            pieces.insert(pieces.end() - 1, t);
+        }
+        else
+        {
+            pieces.push_back(t);
+        }
+    }
+    std::string out = preamble;
+    for (const auto& t : pieces)
     {
         if (!out.empty() && out.back() != '\n')
         {
             out += '\n';
         }
         out += t;
-    };
-    bool set = false;
-    for (const auto& e : entries)
-    {
-        if (e.key != key)
-        {
-            append(e.text);
-            continue;
-        }
-        // Only the first one, if repeated:
-        if (!set && !value.isNullNode())
-        {
-            append(entryText(key, value));
-        }
-        set = true;
-    }
-    if (!set && !value.isNullNode())
-    {
-        append(entryText(key, value));
     }
     return out;
 }
