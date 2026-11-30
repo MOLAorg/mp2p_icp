@@ -100,8 +100,8 @@ The tool automatically exports all point attributes, including:
 - **Coordinates**: x, y, z (float)
 - **Colors**: Automatically maps `color_r/color_rf` → `red`, `color_g/color_gf` → `green`, `color_b/color_bf` → `blue`
 - **Custom float fields**: Exported as float properties (e.g., intensity, normals, curvature)
-- **Custom double fields**: Exported as double properties (e.g., time, timestamps) (MRPT ≥ 2.15.3)
-- **Custom uint16 fields**: Exported as ushort properties (e.g., ring, color channels) (MRPT ≥ 2.15.3)
-- **Custom uint8 fields**: Exported as uchar properties (MRPT ≥ 2.15.3)
+- **Custom double fields**: Exported as double properties (e.g., time, timestamps)
+- **Custom uint16 fields**: Exported as ushort properties (e.g., ring, color channels)
+- **Custom uint8 fields**: Exported as uchar properties
 
 The specific fields exported depend on the point cloud type in each layer. Use `--export-fields` to select only the fields you need.

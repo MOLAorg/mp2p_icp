@@ -60,7 +60,7 @@ in `apps/imgui_app_common/`; 3D views use `mrpt::imgui::CImGuiSceneView`.
 vendor's `scripts/regenerate_icon_font.py`), others render as missing glyphs.
 
 **Do not delete as dead code:** the axis-corner mini-viewports in mm-viewer are kept in
-sync but invisible, because MRPT 2.x only renders the `"main"` viewport.
+sync but invisible, because `CImGuiSceneView` only renders the `"main"` viewport.
 
 ## ICP pipeline
 
