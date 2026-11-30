@@ -382,6 +382,72 @@ void test_signature_voxel_center()
     ASSERT_(near({-20.3, 7.9, -2.2}));
 }
 
+// Rooms of different sizes in a row, each joined to the next by a weak link,
+// with the last one cut short at `n` nodes
+std::vector<WeightedEdge> rooms(uint32_t n)
+{
+    std::vector<WeightedEdge> e;
+    uint32_t                  first = 0;
+    for (uint32_t r = 0; first < n; r++)
+    {
+        const uint32_t size = std::min<uint32_t>(10 + (r * 7) % 9, n - first);
+        addClique(e, first, size, 0.5 + 0.05 * (r % 5));
+        if (first > 0)
+        {
+            e.push_back({first - 1, first, 0.02});
+        }
+        first += size;
+    }
+    return e;
+}
+
+// A growing graph re-cut with a warm start: same parts as a cold start, and a
+// long chain needs far fewer Lanczos runs once warm
+void test_warm_start()
+{
+    GraphPartitionWarmStart warm;
+    GraphPartitionParams    p;
+    size_t                  coldRuns = 0;
+    size_t                  warmRuns = 0;
+    for (uint32_t n = 100; n <= 160; n += 3)
+    {
+        const auto          e = rooms(n);
+        GraphPartitionStats cold;
+        GraphPartitionStats hot;
+        const auto          a = spectral_partition(n, e, p, &cold);
+        const auto          b = spectral_partition(n, e, p, &hot, nullptr, &warm);
+        ASSERT_(a == b);
+        if (n > 100)
+        {
+            coldRuns += cold.lanczos_runs;
+            warmRuns += hot.lanczos_runs;
+            ASSERT_GT_(hot.warm_starts, 0UL);
+        }
+    }
+    std::cout << "warm start, growing rooms: " << warmRuns << " Lanczos runs vs " << coldRuns
+              << " cold\n";
+    ASSERT_LE_(warmRuns, coldRuns);
+
+    // Long chain, one part (contrast test on): a few runs once warm
+    GraphPartitionWarmStart warm2;
+    p.max_cut_contrast = 0.5;
+    size_t lastCold    = 0;
+    size_t lastWarm    = 0;
+    for (uint32_t n = 1500; n <= 1510; n += 2)
+    {
+        GraphPartitionStats cold;
+        GraphPartitionStats hot;
+        const auto          a = spectral_partition(n, chain(n, 3), p, &cold);
+        const auto          b = spectral_partition(n, chain(n, 3), p, &hot, nullptr, &warm2);
+        ASSERT_(a == b);
+        lastCold = cold.lanczos_runs;
+        lastWarm = hot.lanczos_runs;
+    }
+    std::cout << "warm start, long chain: " << lastWarm << " Lanczos runs vs " << lastCold
+              << " cold\n";
+    ASSERT_LT_(4 * lastWarm, lastCold);
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
@@ -400,6 +466,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         test_contrast_path_and_room();
         test_overlap_graph_update();
         test_signature_voxel_center();
+        test_warm_start();
         std::cout << "All tests passed.\n";
         return 0;
     }

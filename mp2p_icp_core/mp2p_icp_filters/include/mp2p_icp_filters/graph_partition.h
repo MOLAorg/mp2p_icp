@@ -23,6 +23,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
+#include <utility>
 #include <vector>
 
 namespace mp2p_icp_filters
@@ -72,6 +74,21 @@ struct GraphPartitionStats
 {
     std::size_t eigen_solves = 0;  //!< Fiedler vectors computed
     std::size_t unconverged  = 0;  //!< Of them, those that hit lanczos_max_restarts
+    std::size_t lanczos_runs = 0;  //!< Lanczos runs (restarts) of all the solves
+    std::size_t warm_starts  = 0;  //!< Solves started from a GraphPartitionWarmStart vector
+};
+
+/** Fiedler vectors of the parts solved by a call to spectral_partition(), to
+ *  start the next call near the solution when the graph changed little (e.g.
+ *  it grew by a few nodes): long, slowly converging graphs then need a few
+ *  Lanczos runs instead of many. A part takes the vector of the earlier part
+ *  with the same lowest node, if any (new nodes: the mean of their known
+ *  neighbors). The results may differ from a cold start only within the
+ *  eigen solver tolerance. */
+struct GraphPartitionWarmStart
+{
+    /// Lowest node of each part solved -> (node, Fiedler value), sorted by node
+    std::map<uint32_t, std::vector<std::pair<uint32_t, double>>> vectors;
 };
 
 /// Information on one part found by spectral_partition()
@@ -119,11 +136,13 @@ struct GraphPartInfo
  *  Returns the part index of each node. Parts are numbered by their lowest
  *  node index. Deterministic. Duplicate edges add up; self loops are ignored.
  *  `parts`, if given, receives the information of each part, by index.
+ *  `warmStart`, if given, starts the eigen solver from the vectors of the
+ *  previous call with it, and is updated with the ones of this call.
  */
 [[nodiscard]] std::vector<uint32_t> spectral_partition(
     std::size_t nodeCount, const std::vector<WeightedEdge>& edges,
     const GraphPartitionParams& params = {}, GraphPartitionStats* stats = nullptr,
-    std::vector<GraphPartInfo>* parts = nullptr);
+    std::vector<GraphPartInfo>* parts = nullptr, GraphPartitionWarmStart* warmStart = nullptr);
 
 /** @} */
 

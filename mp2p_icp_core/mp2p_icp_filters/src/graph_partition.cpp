@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <numeric>
 #include <random>
 
@@ -158,9 +159,11 @@ std::vector<std::vector<uint32_t>> components(const Csr& g)
 // Fiedler vector of a connected graph with n >= 2 nodes (all degrees > 0):
 // Lanczos with full reorthogonalization on A = D^-1/2 W D^-1/2, restricted to
 // the complement of its top eigenvector D^1/2 1, restarted from the Ritz vector.
+// `start`, if given, is an approximate Fiedler vector to start from (NaN where
+// unknown); `restarts`, if given, is incremented by the Lanczos runs done.
 std::vector<double> fiedlerConnected(
     const Csr& g, const std::vector<double>& d, const GraphPartitionParams& p, double* lambda2,
-    bool* converged)
+    bool* converged, const std::vector<double>* start = nullptr, size_t* restarts = nullptr)
 {
     const size_t n = g.size();
     ASSERT_GE_(n, 2UL);
@@ -186,13 +189,47 @@ std::vector<double> fiedlerConnected(
         }
     };
 
-    // Deterministic start vector
+    // Deterministic start vector:
     Eigen::VectorXd q(n);
     {
         std::mt19937 rng(12345);
         for (size_t k = 0; k < n; k++)
         {
             q[k] = static_cast<double>(rng()) / 4294967296.0 - 0.5;
+        }
+    }
+    // Or near the one given (unknown entries: the mean of their known
+    // neighbors, else 0), plus a little of the random one: a start that is
+    // close to some other eigenvector (an invariant subspace) would otherwise
+    // stop Lanczos there, at the wrong eigenvalue.
+    if (start)
+    {
+        ASSERT_EQUAL_(start->size(), n);
+        Eigen::VectorXd w(n);
+        for (size_t k = 0; k < n; k++)
+        {
+            double f = (*start)[k];
+            if (std::isnan(f))
+            {
+                double acc  = 0;
+                double wsum = 0;
+                for (size_t e = g.start[k]; e < g.start[k + 1]; e++)
+                {
+                    if (const double fn = (*start)[g.nbr[e]]; !std::isnan(fn))
+                    {
+                        acc += g.w[e] * fn;
+                        wsum += g.w[e];
+                    }
+                }
+                f = wsum > 0 ? acc / wsum : 0.0;
+            }
+            w[k] = sd[k] * f;
+        }
+        w -= v1 * v1.dot(w);
+        if (const double wn = w.norm(); w.allFinite() && wn > 1e-12)
+        {
+            constexpr double RANDOM_SHARE = 1e-3;
+            q                             = w / wn + RANDOM_SHARE * q / q.norm();
         }
     }
 
@@ -205,6 +242,10 @@ std::vector<double> fiedlerConnected(
 
     for (size_t restart = 0; restart <= p.lanczos_max_restarts; restart++)
     {
+        if (restarts)
+        {
+            (*restarts)++;
+        }
         q = ritz;
         q -= v1 * v1.dot(q);
         q -= v1 * v1.dot(q);
@@ -493,7 +534,7 @@ std::vector<double> fiedler_vector(
 std::vector<uint32_t> spectral_partition(
     std::size_t nodeCount, const std::vector<WeightedEdge>& edges,
     const GraphPartitionParams& params, GraphPartitionStats* stats,
-    std::vector<GraphPartInfo>* parts)
+    std::vector<GraphPartInfo>* parts, GraphPartitionWarmStart* warmStart)
 {
     MRPT_START
     ASSERT_GE_(params.min_part_size, 1UL);
@@ -514,6 +555,8 @@ std::vector<uint32_t> spectral_partition(
     std::vector<std::vector<uint32_t>> stack;
     std::vector<std::vector<uint32_t>> leaves;
     std::vector<GraphPartInfo>         leafInfo;
+    // Fiedler vectors solved in this call (lowest node -> values), for the next one
+    std::map<uint32_t, std::vector<std::pair<uint32_t, double>>> solved;
 
     stack.emplace_back(nodeCount);
     std::iota(stack.back().begin(), stack.back().end(), 0U);
@@ -541,11 +584,48 @@ std::vector<uint32_t> spectral_partition(
         }
         const auto d         = degrees(s);
         bool       converged = true;
-        const auto f         = fiedlerConnected(s, d, params, nullptr, &converged);
+        size_t     restarts  = 0;
+
+        // A start vector from the part of an earlier call with the same lowest node:
+        std::vector<double> start;
+        if (warmStart)
+        {
+            if (const auto it = warmStart->vectors.find(nodes.front());
+                it != warmStart->vectors.end())
+            {
+                start.assign(nodes.size(), std::numeric_limits<double>::quiet_NaN());
+                size_t k = 0;
+                for (const auto& [node, value] : it->second)
+                {
+                    // Both sorted by node:
+                    while (k < nodes.size() && nodes[k] < node)
+                    {
+                        k++;
+                    }
+                    if (k < nodes.size() && nodes[k] == node)
+                    {
+                        start[k] = value;
+                    }
+                }
+            }
+        }
+        const auto f = fiedlerConnected(
+            s, d, params, nullptr, &converged, start.empty() ? nullptr : &start, &restarts);
         if (stats)
         {
             stats->eigen_solves++;
             stats->unconverged += converged ? 0 : 1;
+            stats->lanczos_runs += restarts;
+            stats->warm_starts += start.empty() ? 0 : 1;
+        }
+        if (warmStart)
+        {
+            auto& v = solved[nodes.front()];
+            v.reserve(nodes.size());
+            for (size_t k = 0; k < nodes.size(); k++)
+            {
+                v.emplace_back(nodes[k], f[k]);
+            }
         }
         const auto split =
             sweepCut(s, d, f, params.min_part_size, params.max_ncut, params.max_cut_contrast);
@@ -559,6 +639,11 @@ std::vector<uint32_t> spectral_partition(
         }
         stack.push_back(toGlobal(split.a, nodes));
         stack.push_back(toGlobal(split.b, nodes));
+    }
+
+    if (warmStart)
+    {
+        warmStart->vectors = std::move(solved);
     }
 
     // Number the parts by their lowest node:
