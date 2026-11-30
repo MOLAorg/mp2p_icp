@@ -187,6 +187,14 @@ int commandPartition()
     mp2p_icp_filters::write_keyframe_places(sm, part, mp2p_icp_filters::partition_params_hash(p));
     ASSERTMSG_(sm.saveToFile(outFile), "Error writing the output simple-map: " + outFile);
     std::cout << "Simple-map with the place of each keyframe written to: '" << outFile << "'\n";
+    if (const auto inImages = mrpt::system::fileNameChangeExtension(inFile, "") + "_Images";
+        mrpt::system::directoryExists(inImages))
+    {
+        std::cout << "Note: its keyframes refer to files in '" << inImages
+                  << "', which are not copied: link or copy that directory as '"
+                  << mrpt::system::fileNameChangeExtension(outFile, "") + "_Images"
+                  << "' to load them from the output.\n";
+    }
 
     if (!cli->arg_output_colored_map.empty())
     {
@@ -241,7 +249,8 @@ but no clear one; such submaps are kept whole and flagged as unclear.
 The output is the same simple-map, with the place of each keyframe in its
 metadata (the "place" entry of the keyframe metadata comment: the submap id,
 its flags, and a hash of these options). Other metadata is kept. It is read by
-`sm-cli level-walls --by-submap`.
+`sm-cli level-walls --by-submap`. Files the keyframes refer to (in
+<input>_Images/) are not copied: link or copy them as <output>_Images/.
 
 )XXX");
 

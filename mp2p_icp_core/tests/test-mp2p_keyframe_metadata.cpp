@@ -208,6 +208,39 @@ void test_flow_map_and_errors()
     set_keyframe_metadata(e, "a", mrpt::containers::yaml(1));
     ASSERT_EQUAL_(textOf(e), std::string("a: 1\n"));
 
+    // Shapes the line splitter leaves to the parser: escaped quoted keys, keys
+    // starting with '-'; all entries survive
+    auto esc = keyframeWith("\"\\u0070lace\": 1\nb: 2\n");
+    set_keyframe_metadata(esc, "place", mrpt::containers::yaml());
+    ASSERT_(!get_keyframe_metadata(esc).value().has("place"));
+    ASSERT_EQUAL_(get_keyframe_metadata(esc).value()["b"].as<int>(), 2);
+    auto dash = keyframeWith("place: 1\n-vendor: keep\n");
+    set_keyframe_metadata(dash, "place", mrpt::containers::yaml(2));
+    ASSERT_EQUAL_(get_keyframe_metadata(dash).value()["-vendor"].as<std::string>(), "keep");
+    ASSERT_EQUAL_(get_keyframe_metadata(dash).value()["place"].as<int>(), 2);
+
+    // A comment without a final line break does not swallow the new entry
+    auto pre = keyframeWith("# generated");
+    set_keyframe_metadata(pre, "a", mrpt::containers::yaml(1));
+    ASSERT_EQUAL_(textOf(pre), std::string("# generated\na: 1\n"));
+
+    // Invalid YAML is refused, even with a block-map shape
+    for (const char* bad : {"a: [\n", "- 1\n- 2\n"})
+    {
+        auto sfBad  = keyframeWith(bad);
+        bool thrown = false;
+        try
+        {
+            set_keyframe_metadata(sfBad, "c", mrpt::containers::yaml(1));
+        }
+        catch (const std::exception&)
+        {
+            thrown = true;
+        }
+        ASSERT_(thrown);
+        ASSERT_EQUAL_(textOf(sfBad), std::string(bad));
+    }
+
     // Not a map: no metadata, and it cannot be set
     auto seq = keyframeWith("- 1\n- 2\n");
     ASSERT_(!get_keyframe_metadata(seq));

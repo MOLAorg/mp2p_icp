@@ -66,7 +66,12 @@ std::optional<std::string> topLevelKey(const std::string& line)
         {
             return std::nullopt;
         }
-        return line.substr(1, end - 1);
+        const auto key = line.substr(1, end - 1);
+        if (c == '"' && key.find('\\') != std::string::npos)
+        {
+            return std::nullopt;  // escapes: left to the parser
+        }
+        return key;
     }
     // Characters that cannot start a plain key, or start something else:
     if (std::string(" \t#-{[?&*!|>%@`,]}").find(c) != std::string::npos)
@@ -130,7 +135,10 @@ bool splitEntries(const std::string& text, std::string& preamble, std::vector<En
         {
             return false;
         }
-        if (blank || comment || s[0] == ' ' || s[0] == '\t' || s[0] == '-')
+        // A sequence item at the indentation of its key belongs to it; any
+        // other line starting with '-' (e.g. a key) is left to the parser.
+        const bool item = s[0] == '-' && (s.size() == 1 || s[1] == ' ' || s[1] == '\t');
+        if (blank || comment || s[0] == ' ' || s[0] == '\t' || item)
         {
             entries.back().text += line;
             continue;
@@ -163,6 +171,17 @@ std::string entryText(const std::string& key, const mrpt::containers::yaml& valu
         s += '\n';
     }
     return s;
+}
+
+/// Throws if `text` is not a YAML map (an empty text is an empty map)
+void checkIsMap(const std::string& text)
+{
+    if (text.find_first_not_of(" \t\r\n") == std::string::npos)
+    {
+        return;
+    }
+    const auto y = mrpt::containers::yaml::FromText(text);
+    ASSERTMSG_(y.isNullNode() || y.isMap(), "The keyframe metadata is not a YAML map");
 }
 
 /// set_keyframe_metadata() on a text the line splitter does not handle:
@@ -273,8 +292,13 @@ int mp2p_icp::keyframe_metadata_version(const mrpt::containers::yaml& metadata)
     return metadata["version"].as<int>();
 }
 
-std::string mp2p_icp::keyframe_metadata_text_with(
-    const std::string& text, const std::string& key, const mrpt::containers::yaml& value)
+namespace
+{
+/// keyframe_metadata_text_with(), for a text already known to be a YAML map
+/// (or not, then it is checked first).
+std::string textWith(
+    const std::string& text, const std::string& key, const mrpt::containers::yaml& value,
+    bool knownValid)
 {
     ASSERT_(!key.empty());
     std::string        preamble;
@@ -283,58 +307,110 @@ std::string mp2p_icp::keyframe_metadata_text_with(
     {
         return rewrittenWith(text, key, value);
     }
-    std::string out = preamble;
-    bool        set = false;
+    if (!knownValid)
+    {
+        checkIsMap(text);
+    }
+    std::string out    = preamble;
+    const auto  append = [&out](const std::string& t)
+    {
+        if (!out.empty() && out.back() != '\n')
+        {
+            out += '\n';
+        }
+        out += t;
+    };
+    bool set = false;
     for (const auto& e : entries)
     {
         if (e.key != key)
         {
-            out += e.text;
-            if (out.back() != '\n')
-            {
-                out += '\n';
-            }
+            append(e.text);
             continue;
         }
         // Only the first one, if repeated:
         if (!set && !value.isNullNode())
         {
-            out += entryText(key, value);
+            append(entryText(key, value));
         }
         set = true;
     }
     if (!set && !value.isNullNode())
     {
-        out += entryText(key, value);
+        append(entryText(key, value));
     }
     return out;
+}
+
+/// The metadata comment of `sf` (its index), if any
+std::optional<std::size_t> metadataIndex(const mrpt::obs::CSensoryFrame& sf)
+{
+    for (std::size_t i = 0; i < sf.size(); i++)
+    {
+        const auto c = std::dynamic_pointer_cast<const mrpt::obs::CObservationComment>(
+            sf.getObservationByIndex(i));
+        if (c && c->sensorLabel == mp2p_icp::KEYFRAME_METADATA_LABEL)
+        {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+/// Sets several keys (in order) in the metadata comment of `sf`, checking its
+/// existing text once.
+void setKeys(
+    mrpt::obs::CSensoryFrame&                                          sf,
+    const std::vector<std::pair<std::string, mrpt::containers::yaml>>& keys,
+    const std::optional<mrpt::Clock::time_point>&                      stamp)
+{
+    const auto idx = metadataIndex(sf);
+    if (!idx)
+    {
+        std::string text;
+        for (const auto& [k, v] : keys)
+        {
+            text = textWith(text, k, v, true);
+        }
+        if (text.empty())
+        {
+            return;  // only removals of keys that are not there
+        }
+        auto c         = mrpt::obs::CObservationComment::Create();
+        c->timestamp   = stamp ? *stamp : firstValidStamp(sf);
+        c->sensorLabel = mp2p_icp::KEYFRAME_METADATA_LABEL;
+        c->text        = std::move(text);
+        sf.insert(c);
+        return;
+    }
+    auto&      o       = *(sf.begin() + static_cast<std::ptrdiff_t>(*idx));
+    const auto c       = std::dynamic_pointer_cast<mrpt::obs::CObservationComment>(o);
+    auto       text    = c->text;
+    bool       checked = false;
+    for (const auto& [k, v] : keys)
+    {
+        text    = textWith(text, k, v, checked);
+        checked = true;
+    }
+    // A modified copy: the original may be shared with other maps
+    auto copy  = std::make_shared<mrpt::obs::CObservationComment>(*c);
+    copy->text = std::move(text);
+    o          = copy;
+}
+
+}  // namespace
+
+std::string mp2p_icp::keyframe_metadata_text_with(
+    const std::string& text, const std::string& key, const mrpt::containers::yaml& value)
+{
+    return textWith(text, key, value, false);
 }
 
 void mp2p_icp::set_keyframe_metadata(
     mrpt::obs::CSensoryFrame& sf, const std::string& key, const mrpt::containers::yaml& value,
     const std::optional<mrpt::Clock::time_point>& stamp)
 {
-    for (auto& o : sf)
-    {
-        const auto c = std::dynamic_pointer_cast<mrpt::obs::CObservationComment>(o);
-        if (!c || c->sensorLabel != KEYFRAME_METADATA_LABEL)
-        {
-            continue;
-        }
-        auto copy  = std::make_shared<mrpt::obs::CObservationComment>(*c);
-        copy->text = keyframe_metadata_text_with(c->text, key, value);
-        o          = copy;
-        return;
-    }
-    if (value.isNullNode())
-    {
-        return;
-    }
-    auto c         = mrpt::obs::CObservationComment::Create();
-    c->timestamp   = stamp ? *stamp : firstValidStamp(sf);
-    c->sensorLabel = KEYFRAME_METADATA_LABEL;
-    c->text        = keyframe_metadata_text_with({}, key, value);
-    sf.insert(c);
+    setKeys(sf, {{key, value}}, stamp);
 }
 
 void mp2p_icp::set_keyframe_metadata(
@@ -342,9 +418,10 @@ void mp2p_icp::set_keyframe_metadata(
     const std::optional<mrpt::Clock::time_point>& stamp)
 {
     ASSERTMSG_(entries.isMap(), "set_keyframe_metadata(): `entries` must be a YAML map");
+    std::vector<std::pair<std::string, mrpt::containers::yaml>> keys;
     for (const auto& [k, v] : entries.asMap())
     {
-        set_keyframe_metadata(
-            sf, mrpt::containers::yaml(k).as<std::string>(), mrpt::containers::yaml(v), stamp);
+        keys.emplace_back(mrpt::containers::yaml(k).as<std::string>(), mrpt::containers::yaml(v));
     }
+    setKeys(sf, keys, stamp);
 }

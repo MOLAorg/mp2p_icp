@@ -38,7 +38,9 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <map>
+#include <set>
 #include <sstream>
 
 #if defined(MP2P_HAS_TBB)
@@ -267,10 +269,11 @@ std::vector<std::vector<size_t>> SimplemapPartition::submap_keyframes() const
 namespace
 {
 // The nodes of a partition, their graph and the links of every keyframe: all
-// but the submaps. Its stats are those of these steps.
+// but the submaps. Its stats are those of these steps. Keyframes marked in
+// `forcedNodes` (if not empty) are nodes too.
 SimplemapPartition keyframeGraph(
     const mrpt::maps::CSimpleMap& sm, const SimplemapPartitionParams& params,
-    SimplemapPartitionStats& stats)
+    SimplemapPartitionStats& stats, const std::vector<bool>& forcedNodes = {})
 {
     const size_t N = sm.size();
     ASSERT_GT_(N, 0UL);
@@ -291,11 +294,15 @@ SimplemapPartition keyframeGraph(
         size_t last = 0;
         for (size_t k = 0; k < N; k++)
         {
-            const bool isNode = k == 0 || keyframe_is_node(poses[last], poses[k], params);
-            if (isNode)
+            // Forced nodes do not change the sampling of the others
+            const bool sampled = k == 0 || keyframe_is_node(poses[last], poses[k], params);
+            if (sampled || (!forcedNodes.empty() && forcedNodes[k]))
             {
                 nodeOfKf[k] = static_cast<int64_t>(out.node_keyframe.size());
                 out.node_keyframe.push_back(static_cast<uint32_t>(k));
+            }
+            if (sampled)
+            {
                 last = k;
             }
         }
@@ -486,9 +493,15 @@ std::optional<KeyframePlace> KeyframePlace::FromMetadata(const mrpt::containers:
     }
     try
     {
-        const auto    y = metadata[KEYFRAME_PLACE_KEY];
+        const auto y = metadata[KEYFRAME_PLACE_KEY];
+        // Values outside 32 bits are malformed, not wrapped around:
+        const auto u32 = [](uint64_t v)
+        {
+            ASSERT_LE_(v, static_cast<uint64_t>(std::numeric_limits<uint32_t>::max()));
+            return static_cast<uint32_t>(v);
+        };
         KeyframePlace p;
-        p.id = static_cast<uint32_t>(y["id"].as<uint64_t>());
+        p.id = u32(y["id"].as<uint64_t>());
         if (y.has("flags") && y["flags"].isSequence())
         {
             for (const auto& f : y["flags"].asSequence())
@@ -505,7 +518,7 @@ std::optional<KeyframePlace> KeyframePlace::FromMetadata(const mrpt::containers:
         }
         if (y.has("params_hash"))
         {
-            p.params_hash = static_cast<uint32_t>(y["params_hash"].as<uint64_t>());
+            p.params_hash = u32(y["params_hash"].as<uint64_t>());
         }
         return p;
     }
@@ -530,7 +543,9 @@ uint32_t partition_params_hash(const SimplemapPartitionParams& p)
        << p.signature.voxel_size << ' ' << p.signature.oriented << ' ' << p.signature.max_range
        << ' ' << p.signature.min_planar_points << ' ' << p.signature.max_planarity_ratio << ' '
        << p.graph.min_similarity << ' ' << p.partition.max_ncut << ' ' << p.partition.min_part_size
-       << ' ' << p.partition.max_cut_contrast << ' ' << p.max_keyframe_links << ' ' << p.pipeline;
+       << ' ' << p.partition.max_cut_contrast << ' ' << p.partition.lanczos_size << ' '
+       << p.partition.lanczos_max_restarts << ' ' << p.partition.lanczos_tolerance << ' '
+       << p.max_keyframe_links << ' ' << p.pipeline;
     uint32_t h = 2166136261U;
     for (const char c : ss.str())
     {
@@ -561,7 +576,15 @@ void write_keyframe_places(
         place.flags       = partition.submap_flags.empty() ? 0U : partition.submap_flags[s];
         place.params_hash = paramsHash;
         auto sf           = std::make_shared<mrpt::obs::CSensoryFrame>(*kf.sf);
-        mp2p_icp::set_keyframe_metadata(*sf, KEYFRAME_PLACE_KEY, place.to_yaml());
+        try
+        {
+            mp2p_icp::set_keyframe_metadata(*sf, KEYFRAME_PLACE_KEY, place.to_yaml());
+        }
+        catch (const std::exception& e)
+        {
+            THROW_EXCEPTION_FMT(
+                "Cannot write the place of keyframe %zu: %s", k, mrpt::exception_to_str(e).c_str());
+        }
         kf.sf = sf;
     }
     MRPT_END
@@ -591,8 +614,37 @@ SimplemapPartition simplemap_partition_from_places(
         !flagsOfId.empty(),
         "No keyframe of the simple-map has a place in its metadata (see `sm-cli partition`)");
 
+    // Every place needs a node, or keyframe_ups_from_submaps() would not see
+    // its estimate: the first keyframe of a place that the node sampling
+    // misses becomes a node too.
+    std::vector<bool> forced(N, false);
+    {
+        std::set<uint32_t> withNode;
+        std::set<uint32_t> seen;
+        size_t             last = 0;
+        for (size_t k = 0; k < N; k++)
+        {
+            const auto p = sm.get(k).pose->getMeanVal();
+            if (k == 0 || keyframe_is_node(sm.get(last).pose->getMeanVal(), p, params))
+            {
+                last = k;
+                if (places[k])
+                {
+                    withNode.insert(places[k]->id);
+                }
+            }
+        }
+        for (size_t k = 0; k < N; k++)
+        {
+            if (places[k] && !withNode.count(places[k]->id) && seen.insert(places[k]->id).second)
+            {
+                forced[k] = true;
+            }
+        }
+    }
+
     SimplemapPartitionStats      st;
-    auto                         out = keyframeGraph(sm, params, st);
+    auto                         out = keyframeGraph(sm, params, st, forced);
     std::map<uint32_t, uint32_t> submapOfId;
     for (const auto& [id, flags] : flagsOfId)
     {

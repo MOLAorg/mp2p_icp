@@ -70,8 +70,10 @@ constexpr int KEYFRAME_METADATA_VERSION = 1;
 
 /** Sets the top-level `key` of the keyframe metadata of `sf` to `value`, or
  *  removes it if `value` is a null node. Every other entry is kept byte for
- *  byte. Without a metadata comment, one is appended, stamped with `stamp` or,
- *  if not given, with the first valid timestamp of the observations in `sf`.
+ *  byte if the text is a block-style YAML map (what every producer writes);
+ *  other shapes are parsed and written again. Without a metadata comment, one
+ *  is appended, stamped with `stamp` or, if not given, with the first valid
+ *  timestamp of the observations in `sf`.
  *
  *  The comment is replaced by a modified copy, never changed in place, since
  *  keyframes often share their observation objects with other maps.

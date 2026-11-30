@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <limits>
 
 #include "sm-cli.h"
 
@@ -55,14 +56,21 @@ int commandJoin()
                 kf.sf ? mp2p_icp_filters::KeyframePlace::FromKeyframe(*kf.sf) : std::nullopt;
             if (place)
             {
-                auto moved  = *place;
-                moved.id    = static_cast<uint32_t>(place->id + offset);
-                nextPlaceId = std::max<uint64_t>(nextPlaceId, uint64_t(moved.id) + 1);
+                const uint64_t id = place->id + offset;
+                ASSERTMSG_(
+                    id <= std::numeric_limits<uint32_t>::max(),
+                    "Place ids of '" + file + "' do not fit after those of the previous maps");
+                nextPlaceId = std::max<uint64_t>(nextPlaceId, id + 1);
                 if (offset > 0)
                 {
-                    auto sf = std::make_shared<mrpt::obs::CSensoryFrame>(*kf.sf);
+                    // Only the id changes: other fields of the entry are kept
+                    auto entry =
+                        mrpt::containers::yaml(mp2p_icp::get_keyframe_metadata(*kf.sf)
+                                                   .value()[mp2p_icp_filters::KEYFRAME_PLACE_KEY]);
+                    entry["id"] = id;
+                    auto sf     = std::make_shared<mrpt::obs::CSensoryFrame>(*kf.sf);
                     mp2p_icp::set_keyframe_metadata(
-                        *sf, mp2p_icp_filters::KEYFRAME_PLACE_KEY, moved.to_yaml());
+                        *sf, mp2p_icp_filters::KEYFRAME_PLACE_KEY, entry);
                     kf.sf = sf;
                 }
             }

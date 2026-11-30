@@ -207,8 +207,8 @@ struct cli_flags
             "partition: split a group of keyframes only if the normalized cut is at most this");
         cmd.add_option(
             "--max-cut-contrast", arg_max_cut_contrast,
-            "partition: split only where no pair of nodes across the cut shares more than this "
-            "fraction of what a node typically shares with its best neighbor (0: no test)");
+            "partition: split only where no edge of the graph across the cut is stronger than "
+            "this fraction of what a node typically shares with its best neighbor (0: no test)");
         cmd.add_option(
             "--min-submap-nodes", arg_min_submap_nodes,
             "partition: fewest sampled keyframes on each side of a split");

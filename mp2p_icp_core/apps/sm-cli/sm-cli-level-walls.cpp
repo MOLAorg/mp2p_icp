@@ -969,8 +969,9 @@ int levelBySubmap(
         if (otherParams > 0)
         {
             std::cout << mrpt::format(
-                "Note: %zu keyframes were partitioned with other partition options than these: "
-                "the links between places are rebuilt with these.\n",
+                "Note: %zu keyframes were partitioned with other options than these: if the graph "
+                "options differ (--sample-distance, --sample-angle-deg, --overlap-*, --pipeline), "
+                "the links between places are not those the partition saw.\n",
                 otherParams);
         }
     }

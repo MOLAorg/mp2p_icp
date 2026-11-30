@@ -107,7 +107,8 @@ Each simple-map keyframe may hold one `CObservationComment` with sensorLabel `me
 map of per-keyframe facts ("MOLA keyframe metadata", docs page `simplemap-keyframe-metadata`).
 Read and write it only through `get_keyframe_metadata()` / `set_keyframe_metadata()`: each
 top-level key belongs to its producer, and every tool that rewrites a keyframe keeps the keys it
-does not know (the helpers keep them byte for byte). No map-level data in it: cutting a map must
+does not know (the helpers keep them byte for byte in block-style YAML, what every producer
+writes; other shapes are parsed and written again). No map-level data in it: cutting a map must
 not break anything.
 
 ## Simple-map partitions and leveling by place (`mp2p_icp_filters`)

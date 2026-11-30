@@ -159,8 +159,11 @@ a revisit registers against the same local map as the first visit, so both share
 correction that depends on time, as ``--piecewise``, gives the two visits different rotations and draws the same
 floor twice. Here :math:`u` is estimated on each place stored in the keyframe metadata by ``sm-cli partition``, or by a live
 partition while mapping (keyframes that observe the same place, whenever they were visited). The graph of shared
-content between keyframes is built again from the map with the partition options (``--sample-distance``...), so give
-the same ones as to ``sm-cli partition``. The the correction of each keyframe comes from a smooth field
+content between keyframes is built again from the map, so give the same graph options as to ``sm-cli partition``
+(``--sample-distance``, ``--sample-angle-deg``, ``--overlap-voxel``, ``--overlap-max-range``,
+``--overlap-decimation``, ``--pipeline``). The cut options (``--max-ncut``, ``--max-cut-contrast``,
+``--min-submap-nodes``) play no role here: the places are read as stored; to change them, run ``sm-cli partition``
+again. The the correction of each keyframe comes from a smooth field
 over the graph of shared content: the submap estimates, each one weighted by its covariance (an axis the walls do not
 constrain counts little, and an extra 0.3 deg stands for the systematic error of the references of a place), against
 a prior that keyframes seeing the same content have similar corrections, with standard deviation
@@ -284,7 +287,9 @@ The output is the input simple-map with the place of each keyframe in its metada
 `MOLA keyframe metadata <https://docs.mola-slam.org/latest/simplemap-keyframe-metadata.html>`_: the submap id, its flags
 (``unpartitioned`` for a part kept whole without a clear cut; live partitions also write ``closed``), and a hash of
 the partition options. Every other metadata entry is kept as it was. In C++, ``write_keyframe_places()`` writes them,
-and ``simplemap_partition_from_places()`` reads them back and builds their graph again.
+and ``simplemap_partition_from_places()`` reads them back and builds their graph again. Files the keyframes refer to
+(``<input>_Images/``, e.g. lazy-loaded scans or images) are not copied: link or copy that directory as
+``<output>_Images/``.
 
 The same functions build partitions live, as a map grows (e.g. a mapper's keyframes): the overlap graph takes
 signature updates of existing nodes when their poses change (``KeyframeOverlapGraph::update_nodes()``, with

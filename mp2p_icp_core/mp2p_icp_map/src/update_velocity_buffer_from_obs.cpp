@@ -38,7 +38,16 @@ bool mp2p_icp::update_velocity_buffer_from_obs(
         return false;
     }
     const auto commentYaml = mp2p_icp::parse_keyframe_metadata(*obs);
-    if (!commentYaml || !commentYaml->has("local_velocity_buffer"))
+    if (!commentYaml)
+    {
+        if (obs->sensorLabel == mp2p_icp::KEYFRAME_METADATA_LABEL &&
+            dynamic_cast<const mrpt::obs::CObservationComment*>(obs.get()))
+        {
+            std::cerr << "Error: the keyframe metadata comment is not a YAML map" << std::endl;
+        }
+        return false;
+    }
+    if (!commentYaml->has("local_velocity_buffer"))
     {
         return false;
     }

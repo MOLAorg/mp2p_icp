@@ -235,6 +235,33 @@ void test_partition_two_rooms(bool oriented)
             ASSERT_EQUAL_(backIds.keyframe_submap[k], 1U - part.keyframe_submap[k]);
         }
 
+        // A place none of whose keyframes is sampled as a node gets a node, so
+        // its estimate reaches the up field:
+        {
+            size_t lone = 0;
+            while (std::find(part.node_keyframe.begin(), part.node_keyframe.end(), lone) !=
+                   part.node_keyframe.end())
+            {
+                lone++;
+            }
+            ASSERT_LT_(lone, sm.size());
+            auto&         kf = withPlaces.get(lone);
+            auto          sf = std::make_shared<mrpt::obs::CSensoryFrame>(*kf.sf);
+            KeyframePlace pl;
+            pl.id = 99;
+            mp2p_icp::set_keyframe_metadata(*sf, KEYFRAME_PLACE_KEY, pl.to_yaml());
+            kf.sf           = sf;
+            const auto with = simplemap_partition_from_places(withPlaces, p);
+            const auto s99  = static_cast<uint32_t>(
+                std::find(with.submap_ids.begin(), with.submap_ids.end(), 99U) -
+                with.submap_ids.begin());
+            ASSERT_LT_(s99, with.submap_ids.size());
+            ASSERT_EQUAL_(with.node_keyframe.size(), part.node_keyframe.size() + 1);
+            ASSERT_(
+                std::find(with.node_submap.begin(), with.node_submap.end(), s99) !=
+                with.node_submap.end());
+        }
+
         // Without any place:
         bool thrown = false;
         try
