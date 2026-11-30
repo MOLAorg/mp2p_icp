@@ -262,6 +262,23 @@ void test_partition_two_rooms(bool oriented)
                 with.node_submap.end());
         }
 
+        // Unknown flags, of any type, are ignored; the hash covers the graph
+        // options only
+        {
+            const auto md = mrpt::containers::yaml::FromText(
+                "place:\n  id: 4\n  flags: [closed, 3, {a: 1}, future]\n  params_hash: 9\n");
+            const auto pl = KeyframePlace::FromMetadata(md);
+            ASSERT_(pl && pl->id == 4 && pl->flags == SimplemapPartition::SUBMAP_CLOSED);
+            ASSERT_(!KeyframePlace::FromMetadata(
+                mrpt::containers::yaml::FromText("place:\n  id: 4294967296\n")));
+            auto q                       = p;
+            q.partition.max_cut_contrast = 0.5;
+            q.partition.max_ncut         = 0.4;
+            ASSERT_EQUAL_(partition_params_hash(q), partition_params_hash(p));
+            q.sample_distance = p.sample_distance + 1;
+            ASSERT_(partition_params_hash(q) != partition_params_hash(p));
+        }
+
         // Without any place:
         bool thrown = false;
         try

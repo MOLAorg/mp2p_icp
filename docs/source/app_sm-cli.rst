@@ -157,13 +157,15 @@ Windows of 20 to 30 s worked well on indoor walks; shorter ones follow the drift
 ``--by-submap`` levels a map whose vertical error depends on the place, which is the usual case:
 a revisit registers against the same local map as the first visit, so both share the error of that place. A
 correction that depends on time, as ``--piecewise``, gives the two visits different rotations and draws the same
-floor twice. Here :math:`u` is estimated on each place stored in the keyframe metadata by ``sm-cli partition``, or by a live
-partition while mapping (keyframes that observe the same place, whenever they were visited). The graph of shared
-content between keyframes is built again from the map, so give the same graph options as to ``sm-cli partition``
-(``--sample-distance``, ``--sample-angle-deg``, ``--overlap-voxel``, ``--overlap-max-range``,
-``--overlap-decimation``, ``--pipeline``). The cut options (``--max-ncut``, ``--max-cut-contrast``,
-``--min-submap-nodes``) play no role here: the places are read as stored; to change them, run ``sm-cli partition``
-again. The the correction of each keyframe comes from a smooth field
+floor twice. Here :math:`u` is estimated on each place stored in the keyframe metadata by ``sm-cli partition``, or by
+any module that sets it through ``SharedKeyframeMap::set_keyframe_metadata()`` while mapping (keyframes that observe
+the same place, whenever they were visited). The graph of shared content between keyframes is built again from the
+map, so give the same graph options as to ``sm-cli partition`` (``--sample-distance``, ``--sample-angle-deg``,
+``--overlap-voxel``, ``--overlap-max-range``, ``--overlap-decimation``, ``--pipeline``); a note says so when the hash
+of these options stored with the places differs. ``--pipeline`` has two roles here: it turns keyframes into points
+both for that graph and for the analysis cloud. The cut options (``--max-ncut``, ``--max-cut-contrast``,
+``--min-submap-nodes``) play no role: the places are read as stored; to change them, run ``sm-cli partition``
+again. The correction of each keyframe comes from a smooth field
 over the graph of shared content: the submap estimates, each one weighted by its covariance (an axis the walls do not
 constrain counts little, and an extra 0.3 deg stands for the systematic error of the references of a place), against
 a prior that keyframes seeing the same content have similar corrections, with standard deviation
@@ -261,7 +263,7 @@ How it works:
   surface seen from the sensor (the direction of its normal, oriented towards the sensor, or of the viewing ray where
   the points are not planar) and with whether it is above or below the sensor. Two keyframes then share a voxel only
   if they see the same side of the same surface: the two faces of a wall or of a floor slab are different content, and
-  so are walls where they cross a slab, so storeys stay apart. The sensor is the range observation's ``sensorPose``
+  so are walls where they cross a slab, so floors stay apart. The sensor is the range observation's ``sensorPose``
   on the keyframe pose, not the keyframe frame, which may be at floor level. A cloud stored with an identity
   ``sensorPose`` (e.g. a de-skewed copy of the scan in the vehicle frame) does not count as a sensor; with several
   range sensors, their mean position is used. Poses are used as they are, with no registration.
@@ -285,8 +287,8 @@ thickness where neighboring submaps disagree.
 
 The output is the input simple-map with the place of each keyframe in its metadata, the ``place`` entry of the
 `MOLA keyframe metadata <https://docs.mola-slam.org/latest/simplemap-keyframe-metadata.html>`_: the submap id, its flags
-(``unpartitioned`` for a part kept whole without a clear cut; live partitions also write ``closed``), and a hash of
-the partition options. Every other metadata entry is kept as it was. In C++, ``write_keyframe_places()`` writes them,
+(``unpartitioned`` for a part kept whole without a clear cut; other producers may also write ``closed``), and a hash of
+the graph options (see ``--by-submap`` above). Every other metadata entry is kept as it was. In C++, ``write_keyframe_places()`` writes them,
 and ``simplemap_partition_from_places()`` reads them back and builds their graph again. Files the keyframes refer to
 (``<input>_Images/``, e.g. lazy-loaded scans or images) are not copied: link or copy that directory as
 ``<output>_Images/``.

@@ -25,6 +25,7 @@
 
 #include <mp2p_icp/keyframe_metadata.h>
 #include <mrpt/containers/yaml.h>
+#include <mrpt/obs/CObservationComment.h>
 
 #include <iostream>
 
@@ -37,15 +38,37 @@ bool mp2p_icp::update_velocity_buffer_from_obs(
     {
         return false;
     }
-    const auto commentYaml = mp2p_icp::parse_keyframe_metadata(*obs);
+    auto commentYaml = mp2p_icp::parse_keyframe_metadata(*obs);
     if (!commentYaml)
     {
-        if (obs->sensorLabel == mp2p_icp::KEYFRAME_METADATA_LABEL &&
-            dynamic_cast<const mrpt::obs::CObservationComment*>(obs.get()))
+        const auto* c = dynamic_cast<const mrpt::obs::CObservationComment*>(obs.get());
+        if (!c)
+        {
+            return false;
+        }
+        if (c->sensorLabel == mp2p_icp::KEYFRAME_METADATA_LABEL)
         {
             std::cerr << "Error: the keyframe metadata comment is not a YAML map" << std::endl;
+            return false;
         }
-        return false;
+        // A comment without the label (other tools, older files): a YAML map
+        // with the buffer is used too
+        try
+        {
+            auto y = mrpt::containers::yaml::FromText(c->text);
+            if (y.isMap())
+            {
+                commentYaml = std::move(y);
+            }
+        }
+        catch (const std::exception&)
+        {
+            // Not YAML: not a buffer
+        }
+        if (!commentYaml)
+        {
+            return false;
+        }
     }
     if (!commentYaml->has("local_velocity_buffer"))
     {

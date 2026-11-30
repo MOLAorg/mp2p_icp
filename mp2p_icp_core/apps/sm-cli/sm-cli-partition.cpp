@@ -248,7 +248,7 @@ but no clear one; such submaps are kept whole and flagged as unclear.
 
 The output is the same simple-map, with the place of each keyframe in its
 metadata (the "place" entry of the keyframe metadata comment: the submap id,
-its flags, and a hash of these options). Other metadata is kept. It is read by
+its flags, and a hash of the graph options). Other metadata is kept. It is read by
 `sm-cli level-walls --by-submap`. Files the keyframes refer to (in
 <input>_Images/) are not copied: link or copy them as <output>_Images/.
 

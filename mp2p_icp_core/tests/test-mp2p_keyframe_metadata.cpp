@@ -132,16 +132,66 @@ void test_round_trip_keeps_unknown_keys()
     set_keyframe_metadata(sf, "place", mrpt::containers::yaml());
     ASSERT_EQUAL_(textOf(sf), std::string(LEGACY_TEXT));
 
-    // An entry in the middle, with comments and blank lines kept:
-    const std::string text = "# made by hand\na: 1\nb:\n  - x\n\n  # inner\nc: 3\n";
+    // An entry in the middle: the comments and blank lines after it stay,
+    // also when it is removed
+    const std::string text = "# made by hand\na: 1\nb:\n  - x\n\n# about c\nc: 3\n";
     auto              sf2  = keyframeWith(text);
     set_keyframe_metadata(sf2, "b", mrpt::containers::yaml(7));
-    ASSERT_EQUAL_(textOf(sf2), std::string("# made by hand\na: 1\nb: 7\nc: 3\n"));
+    ASSERT_EQUAL_(textOf(sf2), std::string("# made by hand\na: 1\nb: 7\n\n# about c\nc: 3\n"));
+    set_keyframe_metadata(sf2, "b", mrpt::containers::yaml());
+    ASSERT_EQUAL_(textOf(sf2), std::string("# made by hand\na: 1\n\n# about c\nc: 3\n"));
+    set_keyframe_metadata(sf2, "a", mrpt::containers::yaml());
+    ASSERT_EQUAL_(textOf(sf2), std::string("# made by hand\n\n# about c\nc: 3\n"));
+
+    // A UTF-8 byte order mark stays before everything
+    auto bom = keyframeWith(
+        "\xEF\xBB\xBF"
+        "a: 1\n");
+    set_keyframe_metadata(bom, "b", mrpt::containers::yaml(2));
+    ASSERT_EQUAL_(
+        textOf(bom), std::string("\xEF\xBB\xBF"
+                                 "a: 1\nb: 2\n"));
 
     // A sequence at the indentation of its key stays with it:
     auto sf3 = keyframeWith("a:\n- 1\n- 2\nb: 2\n");
     set_keyframe_metadata(sf3, "b", mrpt::containers::yaml(5));
     ASSERT_EQUAL_(textOf(sf3), std::string("a:\n- 1\n- 2\nb: 5\n"));
+}
+
+// Strings that would read back as something else are quoted; strings that are
+// already quoted scalars (as the odometry writes) are written as they are.
+void test_strings_read_back()
+{
+    for (const std::string str :
+         {"door: open", "1.0", "true", "~", "", " lead", "a # b", "it's", "[1 2]", "yes", "-3",
+          "plain words", "closed"})
+    {
+        mrpt::obs::CSensoryFrame sf;
+        set_keyframe_metadata(sf, "s", mrpt::containers::yaml(str), mrpt::Clock::fromDouble(1.0));
+        const auto md = get_keyframe_metadata(sf);
+        ASSERT_(md);
+        ASSERT_EQUAL_((*md)["s"].node().typeName(), std::string("scalar(std::string)"));
+        ASSERT_EQUAL_((*md)["s"].as<std::string>(), str);
+    }
+    // Plain-safe strings are not quoted (the place flags):
+    mrpt::obs::CSensoryFrame plain;
+    set_keyframe_metadata(plain, "s", mrpt::containers::yaml(std::string("closed")), {});
+    ASSERT_EQUAL_(textOf(plain), std::string("s: closed\n"));
+    // Pre-quoted strings are written as they are:
+    mrpt::obs::CSensoryFrame pre;
+    set_keyframe_metadata(pre, "b", mrpt::containers::yaml(std::string("'[1 2 3]'")), {});
+    ASSERT_EQUAL_(textOf(pre), std::string("b: '[1 2 3]'\n"));
+    ASSERT_EQUAL_(
+        get_keyframe_metadata(pre).value()["b"].as<std::string>(), std::string("[1 2 3]"));
+
+    // Written again whole (not a block map): the other entries read the same,
+    // a quoted bounding box included
+    auto flow = keyframeWith("{bbox: '[-1.5 2.25 -0.75]', n: 2}");
+    set_keyframe_metadata(flow, "c", mrpt::containers::yaml(3));
+    const auto md = get_keyframe_metadata(flow);
+    ASSERT_EQUAL_((*md)["bbox"].as<std::string>(), std::string("[-1.5 2.25 -0.75]"));
+    ASSERT_EQUAL_((*md)["n"].as<int>(), 2);
+    ASSERT_EQUAL_((*md)["c"].as<int>(), 3);
 }
 
 void test_new_comment()
@@ -271,6 +321,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
     {
         test_legacy_without_version();
         test_round_trip_keeps_unknown_keys();
+        test_strings_read_back();
         test_new_comment();
         test_whole_map_equals_key_by_key();
         test_flow_map_and_errors();

@@ -39,9 +39,11 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <locale>
 #include <map>
 #include <set>
 #include <sstream>
+#include <variant>
 
 #if defined(MP2P_HAS_TBB)
 #include <tbb/blocked_range.h>
@@ -506,10 +508,16 @@ std::optional<KeyframePlace> KeyframePlace::FromMetadata(const mrpt::containers:
         {
             for (const auto& f : y["flags"].asSequence())
             {
-                const auto name = mrpt::containers::yaml(f).as<std::string>();
+                // Unknown flags, of any type, are ignored
+                const auto* sc   = std::get_if<mrpt::containers::yaml::scalar_t>(&f.d);
+                const auto* name = sc ? std::get_if<std::string>(sc) : nullptr;
+                if (!name)
+                {
+                    continue;
+                }
                 for (const auto& [bit, known] : flagNames())
                 {
-                    if (name == known)
+                    if (*name == known)
                     {
                         p.flags |= bit;
                     }
@@ -536,16 +544,15 @@ std::optional<KeyframePlace> KeyframePlace::FromKeyframe(const mrpt::obs::CSenso
 
 uint32_t partition_params_hash(const SimplemapPartitionParams& p)
 {
-    // FNV-1a over a text with every parameter that changes the result
+    // FNV-1a over a text with every parameter that changes the graph (not the
+    // cut), the same in any locale
     std::stringstream ss;
+    ss.imbue(std::locale::classic());
     ss.precision(9);
     ss << p.sample_distance << ' ' << p.sample_angle_deg << ' ' << p.decimation_voxel << ' '
        << p.signature.voxel_size << ' ' << p.signature.oriented << ' ' << p.signature.max_range
        << ' ' << p.signature.min_planar_points << ' ' << p.signature.max_planarity_ratio << ' '
-       << p.graph.min_similarity << ' ' << p.partition.max_ncut << ' ' << p.partition.min_part_size
-       << ' ' << p.partition.max_cut_contrast << ' ' << p.partition.lanczos_size << ' '
-       << p.partition.lanczos_max_restarts << ' ' << p.partition.lanczos_tolerance << ' '
-       << p.max_keyframe_links << ' ' << p.pipeline;
+       << p.graph.min_similarity << ' ' << p.max_keyframe_links << ' ' << p.pipeline;
     uint32_t h = 2166136261U;
     for (const char c : ss.str())
     {

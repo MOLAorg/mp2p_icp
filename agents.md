@@ -107,8 +107,11 @@ Each simple-map keyframe may hold one `CObservationComment` with sensorLabel `me
 map of per-keyframe facts ("MOLA keyframe metadata", docs page `simplemap-keyframe-metadata`).
 Read and write it only through `get_keyframe_metadata()` / `set_keyframe_metadata()`: each
 top-level key belongs to its producer, and every tool that rewrites a keyframe keeps the keys it
-does not know (the helpers keep them byte for byte in block-style YAML, what every producer
-writes; other shapes are parsed and written again). No map-level data in it: cutting a map must
+does not know. The setter keeps the text of the other entries in block-style maps with plain or
+simply quoted top-level keys (what every producer writes) and writes anything else again whole; strings that are quoted YAML scalars are
+written as they are (MRPT's emitter does not quote), others are quoted when needed, and the
+result is parsed once and must read back as asked. It changes the CSensoryFrame it gets (the
+comment object itself is replaced, never changed). No map-level data in it: cutting a map must
 not break anything.
 
 ## Simple-map partitions and leveling by place (`mp2p_icp_filters`)

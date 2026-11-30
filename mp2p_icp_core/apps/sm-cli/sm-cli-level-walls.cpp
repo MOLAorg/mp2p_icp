@@ -969,9 +969,9 @@ int levelBySubmap(
         if (otherParams > 0)
         {
             std::cout << mrpt::format(
-                "Note: %zu keyframes were partitioned with other options than these: if the graph "
-                "options differ (--sample-distance, --sample-angle-deg, --overlap-*, --pipeline), "
-                "the links between places are not those the partition saw.\n",
+                "Note: %zu keyframes were partitioned with other graph options than these "
+                "(--sample-distance, --sample-angle-deg, --overlap-*, --pipeline): the links "
+                "between places are not those the partition saw.\n",
                 otherParams);
         }
     }
@@ -1533,10 +1533,12 @@ Windows without a reliable sigma of up, or with one above --max-window-sigma-deg
 are skipped and interpolated over, and a short last window joins the previous one.
 
 With --by-submap, the vertical is estimated on each place stored in the
-keyframe metadata by `sm-cli partition` (or by a live partition during the
-run): keyframes that observe the same place, whenever they were visited. The
-graph of shared content between keyframes is built again with the partition
-options (--sample-distance...), so give the same ones. The up of each keyframe comes from a smooth field over the graph of
+keyframe metadata by `sm-cli partition` (or by any module that sets it while
+mapping): keyframes that observe the same place, whenever they were visited.
+The graph of shared content between keyframes is built again with the graph
+options (--sample-distance, --sample-angle-deg, --overlap-*, --pipeline), so
+give the same ones as to `sm-cli partition`; --pipeline also makes the
+analysis cloud. The cut options do not matter here. The up of each keyframe comes from a smooth field over the graph of
 shared content: the submap estimates, weighted by their covariances, against
 a prior that keyframes seeing the same content have similar ups
 (--up-step-sigma-deg), since a surface seen with two different corrections is

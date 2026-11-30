@@ -31,10 +31,12 @@ namespace mp2p_icp
 /**
  * @brief Updates a LocalVelocityBuffer instance from a given observation.
  *
- * This function inspects the provided MRPT observation and, if it is the
- * keyframe metadata comment (keyframe_metadata.h: a CObservationComment with
- * sensorLabel `metadata`) with a `"local_velocity_buffer"` entry, parses and
- * loads that data into the given `mola::LocalVelocityBuffer` object.
+ * This function inspects the provided MRPT observation and, if it is a
+ * CObservationComment whose text is a YAML map with a `"local_velocity_buffer"`
+ * entry, parses and loads that data into the given `mola::LocalVelocityBuffer`
+ * object. That is normally the keyframe metadata comment (keyframe_metadata.h:
+ * sensorLabel `metadata`), but comments with other labels are read too. When a
+ * keyframe may hold both, try its `metadata` comment first (as sm2mm() does).
  *
  * This is a required step in sm2mm() and may be reused in other parts
  * while parsing simple-maps and there is a need to run deskew filters.

@@ -28,6 +28,7 @@
 #include <mrpt/system/progress.h>
 
 #if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
+#include <mp2p_icp/keyframe_metadata.h>
 #include <mp2p_icp/update_velocity_buffer_from_obs.h>
 #endif
 
@@ -268,17 +269,28 @@ void mp2p_icp_filters::simplemap_to_metricmap(
              {"robot_roll", effectiveRobotPose.roll()}});
         ps.realize();
 
-        // First, search for velocity buffer data:
+        // First, search for velocity buffer data: in the keyframe metadata
+        // comment, else in any other comment
         bool kfHasVelocityBuffer = false;
-        for (const auto& obs : *sf)
+        for (const bool labeled : {true, false})
         {
-            ASSERT_(obs);
-#if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
-            if (mp2p_icp::update_velocity_buffer_from_obs(ps.localVelocityBuffer, obs))
+            for (const auto& obs : *sf)
             {
-                kfHasVelocityBuffer = true;
-            }
+                ASSERT_(obs);
+#if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
+                if ((obs->sensorLabel == mp2p_icp::KEYFRAME_METADATA_LABEL) == labeled &&
+                    mp2p_icp::update_velocity_buffer_from_obs(ps.localVelocityBuffer, obs))
+                {
+                    kfHasVelocityBuffer = true;
+                }
+#else
+                (void)labeled;
 #endif
+            }
+            if (kfHasVelocityBuffer)
+            {
+                break;
+            }
         }
 
         try

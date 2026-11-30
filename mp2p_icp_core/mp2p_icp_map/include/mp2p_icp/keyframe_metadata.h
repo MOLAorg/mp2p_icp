@@ -37,7 +37,7 @@ namespace mp2p_icp
  * with sensorLabel `metadata` whose text is a YAML map: per-keyframe facts
  * written by the tools that build or process the map (odometry, partitions...).
  * Each top-level key belongs to the tool that writes it; every tool that
- * rewrites a keyframe keeps the keys it does not know, as they are.
+ * rewrites a keyframe keeps the keys it does not know.
  * A `version` key gives the format version; a missing one means 1.
  * See the "MOLA keyframe metadata" page of the MOLA documentation.
  *  @{ */
@@ -69,16 +69,32 @@ constexpr int KEYFRAME_METADATA_VERSION = 1;
 [[nodiscard]] int keyframe_metadata_version(const mrpt::containers::yaml& metadata);
 
 /** Sets the top-level `key` of the keyframe metadata of `sf` to `value`, or
- *  removes it if `value` is a null node. Every other entry is kept byte for
- *  byte if the text is a block-style YAML map (what every producer writes);
- *  other shapes are parsed and written again. Without a metadata comment, one
- *  is appended, stamped with `stamp` or, if not given, with the first valid
+ *  removes it if `value` is a null node. Without a metadata comment, one is
+ *  appended, stamped with `stamp` or, if not given, with the first valid
  *  timestamp of the observations in `sf`.
  *
- *  The comment is replaced by a modified copy, never changed in place, since
- *  keyframes often share their observation objects with other maps.
+ *  Other entries: if the text is a block-style YAML map whose top-level keys
+ *  are plain or simply quoted (what every producer writes), their text is
+ *  kept as it is, with the blank and comment lines around them. Anything else
+ *  (flow maps, keys with escapes or starting with '-', several documents) is
+ *  parsed and written again whole: the entries read back the same, but their
+ *  text may change.
  *
- *  \exception std::exception If the existing comment is not a YAML map.
+ *  Strings: MRPT's YAML emitter writes strings as they are, so a string that
+ *  is already a quoted YAML scalar (e.g. "'[1 2 3]'", as the odometry writes
+ *  its bounding boxes) is written as is, and any other string is quoted
+ *  unless it reads back as the same string. The new text is parsed once and
+ *  must read back with `key` equal to `value` (and, when written again whole,
+ *  the other entries unchanged), or nothing is changed and an exception is
+ *  thrown.
+ *
+ *  `sf` itself is modified: its metadata comment is replaced by a modified
+ *  copy (the comment object is never changed in place), or a new one is
+ *  added. Copies of a CSimpleMap share their sensory frames, so to leave other
+ *  maps unchanged, copy the CSensoryFrame first and change the copy.
+ *
+ *  \exception std::exception If the existing comment is not a YAML map, the
+ *  key is empty, or the result would not read back as described.
  */
 void set_keyframe_metadata(
     mrpt::obs::CSensoryFrame& sf, const std::string& key, const mrpt::containers::yaml& value,
@@ -94,7 +110,7 @@ void set_keyframe_metadata(
  *  `text` (empty for a new one): `key` set to `value`, or removed if it is a
  *  null node, and every other entry unchanged.
  *
- *  \exception std::exception If `text` is not a YAML map.
+ *  \exception std::exception As set_keyframe_metadata().
  */
 [[nodiscard]] std::string keyframe_metadata_text_with(
     const std::string& text, const std::string& key, const mrpt::containers::yaml& value);

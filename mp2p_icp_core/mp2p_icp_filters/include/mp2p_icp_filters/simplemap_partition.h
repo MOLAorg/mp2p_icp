@@ -193,8 +193,11 @@ struct KeyframePlace
         const mrpt::obs::CSensoryFrame& sf);
 };
 
-/** A short hash of the parameters of a partition (all those that change its
- *  result), stored with each keyframe place to tell partitions apart. */
+/** A short hash of the parameters that build the graph between keyframes
+ *  (node sampling, signatures, the points pipeline, links), stored with each
+ *  keyframe place: simplemap_partition_from_places() rebuilds that graph, and
+ *  must use the same ones to get the links the partition saw. The cut options
+ *  (GraphPartitionParams) are not included: they do not change the graph. */
 [[nodiscard]] uint32_t partition_params_hash(const SimplemapPartitionParams& params);
 
 /** Writes the place of each keyframe of `sm` into its metadata, from a
@@ -269,9 +272,10 @@ struct UpFieldParams
     const SimplemapPartition& partition, const std::vector<std::optional<SubmapUp>>& submapUp,
     const UpFieldParams& params = {});
 
-/** Edges between keyframes that observe the same place, for
+/** Edges between keyframes that observe the same surfaces, for
  *  level_poses_by_place(): each keyframe to the keyframes of its linked
- *  nodes, if closer than `maxLength` [m], with weight `weight` times their
+ *  nodes (those it shares content with, in its own submap or in another one),
+ *  if closer than `maxLength` [m], with weight `weight` times their
  *  similarity. Consecutive keyframes are not included.
  */
 [[nodiscard]] std::vector<WeightedEdge> keyframe_place_links(

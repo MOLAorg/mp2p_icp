@@ -501,6 +501,39 @@ void test_warm_start()
     std::cout << "warm start, long chain: " << lastWarm << " Lanczos runs vs " << lastCold
               << " cold\n";
     ASSERT_LT_(4 * lastWarm, lastCold);
+
+    // Without the clear-cut test, a uniform path has no clear cut: warm and
+    // cold partitions may differ (the result depends on the history of
+    // calls), but both are valid, contiguous segments of min_part_size nodes
+    GraphPartitionWarmStart    warm3;
+    const GraphPartitionParams q;
+    size_t                     differ = 0;
+    size_t                     tried  = 0;
+    for (uint32_t n = 300; n <= 330; n += 3, tried++)
+    {
+        const auto e = chain(n, 3);
+        const auto a = spectral_partition(n, e, q);
+        const auto b = spectral_partition(n, e, q, nullptr, nullptr, &warm3);
+        differ += a == b ? 0 : 1;
+        for (const auto* labels : {&a, &b})
+        {
+            std::set<uint32_t> seen;
+            size_t             run = 1;
+            for (size_t k = 1; k <= n; k++)
+            {
+                if (k < n && (*labels)[k] == (*labels)[k - 1])
+                {
+                    run++;
+                    continue;
+                }
+                ASSERT_GE_(run, q.min_part_size);
+                ASSERT_(seen.insert((*labels)[k - 1]).second);  // one run per part
+                run = 1;
+            }
+        }
+    }
+    std::cout << "warm start, chain without the clear-cut test: " << differ << " of " << tried
+              << " partitions differ from a cold start\n";
 }
 
 }  // namespace

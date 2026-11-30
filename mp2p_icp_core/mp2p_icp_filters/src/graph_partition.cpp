@@ -163,8 +163,13 @@ std::vector<std::vector<uint32_t>> components(const Csr& g)
 // unknown); `restarts`, if given, is incremented by the Lanczos runs done.
 std::vector<double> fiedlerConnected(
     const Csr& g, const std::vector<double>& d, const GraphPartitionParams& p, double* lambda2,
-    bool* converged, const std::vector<double>* start = nullptr, size_t* restarts = nullptr)
+    bool* converged, const std::vector<double>* start = nullptr, size_t* restarts = nullptr,
+    bool* usedStart = nullptr)
 {
+    if (usedStart)
+    {
+        *usedStart = false;
+    }
     const size_t n = g.size();
     ASSERT_GE_(n, 2UL);
 
@@ -230,6 +235,10 @@ std::vector<double> fiedlerConnected(
         {
             constexpr double RANDOM_SHARE = 1e-3;
             q                             = w / wn + RANDOM_SHARE * q / q.norm();
+            if (usedStart)
+            {
+                *usedStart = true;
+            }
         }
     }
 
@@ -653,6 +662,10 @@ std::vector<uint32_t> spectral_partition(
     }
     if (nodeCount == 0)
     {
+        if (warmStart)
+        {
+            warmStart->vectors.clear();
+        }
         return labels;
     }
 
@@ -719,14 +732,16 @@ std::vector<uint32_t> spectral_partition(
                 }
             }
         }
-        const auto f = fiedlerConnected(
-            s, d, params, nullptr, &converged, start.empty() ? nullptr : &start, &restarts);
+        bool       warmUsed = false;
+        const auto f        = fiedlerConnected(
+                   s, d, params, nullptr, &converged, start.empty() ? nullptr : &start, &restarts,
+                   &warmUsed);
         if (stats)
         {
             stats->eigen_solves++;
             stats->unconverged += converged ? 0 : 1;
             stats->lanczos_runs += restarts;
-            stats->warm_starts += start.empty() ? 0 : 1;
+            stats->warm_starts += warmUsed ? 1 : 0;
         }
         if (warmStart)
         {
