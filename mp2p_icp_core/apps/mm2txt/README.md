@@ -125,8 +125,8 @@ The tool automatically exports all available point attributes:
 - **Coordinates**: x, y, z (mandatory, float)
 - **Float fields**: intensity, normals, curvature, custom float attributes
 - **Uint16 fields**: ring, color channels, custom uint16 attributes
-- **Double fields**: time, timestamps, custom double attributes (MRPT ≥ 2.15.3)
-- **Uint8 fields**: custom uint8 attributes (MRPT ≥ 2.15.3)
+- **Double fields**: time, timestamps, custom double attributes
+- **Uint8 fields**: custom uint8 attributes
 
 The specific fields exported depend on the point cloud type in each layer. Use `--export-fields` to select only the fields you need.
 
