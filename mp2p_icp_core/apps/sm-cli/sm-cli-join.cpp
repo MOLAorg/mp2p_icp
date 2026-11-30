@@ -52,12 +52,14 @@ int commandJoin()
 
         for (size_t k = 0; k < sm.size(); k++)
         {
-            auto       kf = sm.get(k);
+            auto kf = sm.get(k);
+            // The version first: a newer format may lay out its place differently
+            const auto md    = kf.sf ? mp2p_icp::get_keyframe_metadata(*kf.sf) : std::nullopt;
+            const bool newer = md && mp2p_icp::keyframe_metadata_version(*md) >
+                                         mp2p_icp::KEYFRAME_METADATA_VERSION;
             const auto place =
-                kf.sf ? mp2p_icp_filters::KeyframePlace::FromKeyframe(*kf.sf) : std::nullopt;
-            const auto md = place ? mp2p_icp::get_keyframe_metadata(*kf.sf) : std::nullopt;
-            if (md &&
-                mp2p_icp::keyframe_metadata_version(*md) > mp2p_icp::KEYFRAME_METADATA_VERSION)
+                (md && !newer) ? mp2p_icp_filters::KeyframePlace::FromMetadata(*md) : std::nullopt;
+            if (newer && md->has(mp2p_icp_filters::KEYFRAME_PLACE_KEY))
             {
                 // A newer format: its place is not ours to renumber
                 if (!warnedNewer)

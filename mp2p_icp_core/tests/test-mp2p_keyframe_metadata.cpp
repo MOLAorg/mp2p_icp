@@ -100,6 +100,27 @@ void test_legacy_without_version()
     }
     ASSERT_(refused);
     ASSERT_EQUAL_(textOf(v2), std::string("version: 2\n") + LEGACY_TEXT);
+    // Nor relabeled: lowering or removing its version is refused too, also when
+    // the whole map is written again (a flow map)
+    for (const auto& text :
+         {std::string("version: 2\n") + LEGACY_TEXT, std::string("{version: 2, other: 1}")})
+    {
+        for (const auto& value : {mrpt::containers::yaml(1), mrpt::containers::yaml()})
+        {
+            auto sf       = keyframeWith(text);
+            bool refused2 = false;
+            try
+            {
+                set_keyframe_metadata(sf, "version", value);
+            }
+            catch (const std::exception&)
+            {
+                refused2 = true;
+            }
+            ASSERT_(refused2);
+            ASSERT_EQUAL_(textOf(sf), text);
+        }
+    }
 
     // Only the comment with the metadata label counts:
     mrpt::obs::CSensoryFrame other;

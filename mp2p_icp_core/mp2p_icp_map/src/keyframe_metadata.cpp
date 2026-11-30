@@ -498,6 +498,18 @@ std::string entryText(const std::string& key, const mrpt::containers::yaml& valu
     return s;
 }
 
+/// Throws if `metadata` (a map, or null) is of a newer format version
+void checkVersion(const mrpt::containers::yaml& metadata)
+{
+    if (metadata.isMap() && metadata.has("version"))
+    {
+        ASSERTMSG_(
+            metadata["version"].as<int>() <= mp2p_icp::KEYFRAME_METADATA_VERSION,
+            "set_keyframe_metadata(): the metadata is of a newer format version (" +
+                metadata["version"].as<std::string>() + ")");
+    }
+}
+
 /// Checks that `text` reads as `original` (a map, or null) with `keys` set.
 /// With `checkOthers`, the other entries must read as in `original` too.
 void verify(
@@ -505,14 +517,7 @@ void verify(
     bool checkOthers)
 {
     const auto y = parsedMap(text);
-    // A newer format may give the keys another meaning: not ours to change
-    if (y.isMap() && y.has("version"))
-    {
-        ASSERTMSG_(
-            y["version"].as<int>() <= mp2p_icp::KEYFRAME_METADATA_VERSION,
-            "set_keyframe_metadata(): the metadata is of a newer format version (" +
-                y["version"].as<std::string>() + ")");
-    }
+    checkVersion(y);
     for (const auto& [key, value] : keys)
     {
         if (value.isNullNode())
@@ -548,8 +553,9 @@ void verify(
 /// written again whole (the values read the same; the text may differ).
 std::string rewrittenWith(const std::string& text, const Keys& keys)
 {
-    const auto             original = parsedMap(text);
-    mrpt::containers::yaml out      = mrpt::containers::yaml::Map();
+    const auto original = parsedMap(text);
+    checkVersion(original);
+    mrpt::containers::yaml out = mrpt::containers::yaml::Map();
     if (original.isMap())
     {
         for (const auto& [k, v] : original.asMap())
@@ -592,6 +598,15 @@ std::string composed(const std::string& text, const Keys& keys)
     if (!splitEntries(text, preamble, entries))
     {
         return rewrittenWith(text, keys);
+    }
+    // The version of the original (its own entry only): a newer format is not
+    // ours to change, nor to relabel
+    for (const auto& e : entries)
+    {
+        if (e.key == "version")
+        {
+            checkVersion(mrpt::containers::yaml::FromText(e.text));
+        }
     }
     for (const auto& [key, value] : keys)
     {
