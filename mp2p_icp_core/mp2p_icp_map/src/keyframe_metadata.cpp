@@ -173,24 +173,49 @@ std::string entryText(const std::string& key, const mrpt::containers::yaml& valu
     return s;
 }
 
-/// Throws if `text` is not a YAML map (an empty text is an empty map)
-void checkIsMap(const std::string& text)
+/// Whether `text` has anything but blank lines, comments and document markers
+bool hasContent(const std::string& text)
 {
-    if (text.find_first_not_of(" \t\r\n") == std::string::npos)
+    std::size_t pos = 0;
+    while (pos < text.size())
     {
-        return;
+        auto eol         = text.find('\n', pos);
+        eol              = eol == std::string::npos ? text.size() : eol;
+        const auto s     = lineContent(text.substr(pos, eol - pos));
+        pos              = eol + 1;
+        const auto first = s.find_first_not_of(" \t");
+        if (first == std::string::npos || s[first] == '#' || s == "---" || s == "...")
+        {
+            continue;
+        }
+        return true;
     }
-    const auto y = mrpt::containers::yaml::FromText(text);
-    ASSERTMSG_(y.isNullNode() || y.isMap(), "The keyframe metadata is not a YAML map");
+    return false;
 }
+
+/// The YAML map in `text` (null if it has no content). Throws if it is
+/// something else, or does not parse (some parser versions report errors by
+/// returning a null node).
+mrpt::containers::yaml parsedMap(const std::string& text)
+{
+    if (!hasContent(text))
+    {
+        return {};
+    }
+    auto y = mrpt::containers::yaml::FromText(text);
+    ASSERTMSG_(y.isMap(), "The keyframe metadata is not a YAML map");
+    return y;
+}
+
+/// Throws if `text` is not a YAML map (an empty text is an empty map)
+void checkIsMap(const std::string& text) { (void)parsedMap(text); }
 
 /// set_keyframe_metadata() on a text the line splitter does not handle:
 /// parsed and written again whole.
 std::string rewrittenWith(
     const std::string& text, const std::string& key, const mrpt::containers::yaml& value)
 {
-    const auto y = mrpt::containers::yaml::FromText(text);
-    ASSERTMSG_(y.isNullNode() || y.isMap(), "The keyframe metadata is not a YAML map");
+    const auto             y   = parsedMap(text);
     mrpt::containers::yaml out = mrpt::containers::yaml::Map();
     bool                   set = false;
     if (y.isMap())
@@ -255,21 +280,17 @@ std::optional<mrpt::containers::yaml> mp2p_icp::parse_keyframe_metadata(
     }
     try
     {
-        auto y = mrpt::containers::yaml::FromText(c->text);
+        auto y = parsedMap(c->text);
         if (y.isNullNode())
         {
             return mrpt::containers::yaml::Map();
         }
-        if (y.isMap())
-        {
-            return y;
-        }
+        return y;
     }
     catch (const std::exception&)
     {
-        // Not YAML
+        return std::nullopt;  // not a YAML map
     }
-    return std::nullopt;
 }
 
 std::optional<mrpt::containers::yaml> mp2p_icp::get_keyframe_metadata(
