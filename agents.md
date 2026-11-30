@@ -108,9 +108,10 @@ map of per-keyframe facts ("MOLA keyframe metadata", docs page `simplemap-keyfra
 Read and write it only through `get_keyframe_metadata()` / `set_keyframe_metadata()`: each
 top-level key belongs to its producer, and every tool that rewrites a keyframe keeps the keys it
 does not know. The setter keeps the text of the other entries in block-style maps with plain or
-simply quoted top-level keys (what every producer writes) and writes anything else again whole; strings that are quoted YAML scalars are
-written as they are (MRPT's emitter does not quote), others are quoted when needed, and the
-result is parsed once and must read back as asked. It changes the CSensoryFrame it gets (the
+simply quoted top-level keys (what every producer writes) and writes anything else again whole; strings that are quoted YAML scalars stand
+for their contents. Before MRPT 3.7 the printer writes strings as they are (the setter quotes
+them when needed); from 3.7 on it quotes them itself (the setter unquotes pre-quoted ones, which
+it detects at run time). The result is parsed once and must read back as asked. It changes the CSensoryFrame it gets (the
 comment object itself is replaced, never changed). No map-level data in it: cutting a map must
 not break anything.
 
@@ -225,7 +226,6 @@ MRPT is the `mrpt3` release: MRPT 3 is required, so tests against MRPT 2.x versi
 | `MRPT_HAS_METRIC_MAP_POINTS_VIEW` | `mp2p_icp_map/src/metricmap.cpp` | MRPT | 3.5.3 | 2026-11-03 | no: lyrical (3.3.1) |
 | `MRPT_VERSION < 0x030600` | `FilterTransformPointCloud.cpp`, `FilterMerge.cpp` | MRPT | 3.6.0 | 2026-10-31 | no: lyrical (3.3.1) |
 | `NANOFLANN_VERSION >= 0x150`, `< 0x150` | `mp2p_icp_filters/src/plane_segmentation.cpp` | nanoflann_vendor | 1.5.0 | 2026-11-25 | yes: ready to remove |
-| `MRPT_VERSION >= 0x030700` | `tests/test-mp2p_keyframe_metadata.cpp` (quoted scalars that older parsers type by their contents) | MRPT | 3.7.0 (tagged 2026-11-28, not in any binary sync yet) | 2026-11-30 | no: at most 3.6.2 in the binary syncs |
 
 Not listed, as optional dependencies: `MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION`, `MP2P_HAS_TBB`,
 `MP2P_HAS_SSE2`, `MP2P_HAS_AVX`.

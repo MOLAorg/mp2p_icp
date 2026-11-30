@@ -333,9 +333,28 @@ std::string singleQuoted(const std::string& s)
     return out + "'";
 }
 
-/// Quotes the strings of a value that would not read back the same. Strings
-/// that are already quoted scalars are kept if `keepPreQuoted` (values given
-/// by a caller), quoted again otherwise (values read from YAML).
+/// Whether MRPT's YAML printer quotes strings that need it (MRPT >= 3.7), or
+/// writes every string as it is (older versions)
+bool printerQuotes()
+{
+    static const bool quotes = []
+    {
+        mrpt::containers::yaml m = mrpt::containers::yaml::Map();
+        m["k"]                   = std::string("a: b");
+        std::stringstream ss;
+        ss << m;
+        return ss.str().find("k: a: b") == std::string::npos;
+    }();
+    return quotes;
+}
+
+/// Prepares the strings of a value for the printer, so they read back the
+/// same. Strings that are already quoted scalars stand for their unquoted
+/// contents if `keepPreQuoted` (values given by a caller); otherwise (values
+/// read from YAML) they are plain strings like any other.
+/// - Printers that write strings as they are: strings that would not read
+///   back the same are quoted here, pre-quoted ones kept as they are.
+/// - Printers that quote strings: pre-quoted strings are passed unquoted.
 void quoteStrings(node_t& n, bool keepPreQuoted)
 {
     if (auto* m = std::get_if<mrpt::containers::yaml::map_t>(&n.d))
@@ -356,6 +375,14 @@ void quoteStrings(node_t& n, bool keepPreQuoted)
     {
         if (auto* str = std::get_if<std::string>(sc))
         {
+            if (printerQuotes())
+            {
+                if (keepPreQuoted && isPreQuoted(*str))
+                {
+                    *str = unquoted(*str);
+                }
+                return;
+            }
             if ((keepPreQuoted && isPreQuoted(*str)) || str->find('\n') != std::string::npos ||
                 plainSafe(*str))
             {

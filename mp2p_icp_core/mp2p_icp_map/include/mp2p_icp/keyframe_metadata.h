@@ -80,13 +80,17 @@ constexpr int KEYFRAME_METADATA_VERSION = 1;
  *  parsed and written again whole: the entries read back the same, but their
  *  text may change.
  *
- *  Strings: MRPT's YAML emitter writes strings as they are, so a string that
- *  is already a quoted YAML scalar (e.g. "'[1 2 3]'", as the odometry writes
- *  its bounding boxes) is written as is, and any other string is quoted
- *  unless it reads back as the same string. The new text is parsed once and
- *  must read back with `key` equal to `value` (and, when written again whole,
- *  the other entries unchanged), or nothing is changed and an exception is
- *  thrown.
+ *  Strings: a string that is already a quoted YAML scalar (e.g. "'[1 2 3]'",
+ *  as the odometry writes its bounding boxes) stands for its contents. MRPT's
+ *  YAML printer writes strings as they are before MRPT 3.7: such strings are
+ *  then written as is, and any other string is quoted unless it reads back
+ *  as the same string. From MRPT 3.7 on, the printer quotes strings itself
+ *  (except those that read as numbers, booleans or null), and pre-quoted
+ *  strings are given to it unquoted. The new text is parsed once and must
+ *  read back with `key` equal to `value` (and, when written again whole, the
+ *  other entries unchanged), or nothing is changed and an exception is
+ *  thrown: a string that reads as a number, boolean or null may be refused,
+ *  depending on the MRPT version.
  *
  *  `sf` itself is modified: its metadata comment is replaced by a modified
  *  copy (the comment object is never changed in place), or a new one is

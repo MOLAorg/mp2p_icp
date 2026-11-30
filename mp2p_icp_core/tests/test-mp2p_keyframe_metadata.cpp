@@ -21,7 +21,6 @@
 #include <mrpt/obs/CObservationComment.h>
 #include <mrpt/obs/CObservationIMU.h>
 #include <mrpt/system/datetime.h>
-#include <mrpt/version.h>
 
 #include <iostream>
 #include <sstream>
@@ -44,6 +43,16 @@ const char* LEGACY_TEXT =
     "  - 0\n"
     "  - 0\n"
     "  - 0.33333333333333331\n";
+
+// Whether MRPT's YAML printer quotes strings that need it (MRPT >= 3.7)
+bool printerQuotes()
+{
+    mrpt::containers::yaml m = mrpt::containers::yaml::Map();
+    m["k"]                   = std::string("a: b");
+    std::stringstream ss;
+    ss << m;
+    return ss.str().find("k: a: b") == std::string::npos;
+}
 
 mrpt::obs::CSensoryFrame keyframeWith(const std::string& text, double t = 100.0)
 {
@@ -192,13 +201,25 @@ void test_round_trip_keeps_unknown_keys()
     ASSERT_EQUAL_(textOf(sf3), std::string("a:\n- 1\n- 2\nb: 5\n"));
 }
 
-// Strings that would read back as something else are quoted; strings that are
-// already quoted scalars (as the odometry writes) are written as they are.
+// Strings read back as given: the helper quotes those that need it if MRPT's
+// printer writes strings as they are (before 3.7); strings that are already
+// quoted scalars (as the odometry writes) stand for their contents.
 void test_strings_read_back()
 {
     for (const std::string str :
-         {"door: open", "1.0", "true", "~", "", " lead", "a # b", "it's", "[1 2]", "yes", "-3",
-          "plain words", "closed"})
+         {"door: open", "", " lead", "a # b", "it's", "[1 2]", "plain words", "closed"})
+    {
+        mrpt::obs::CSensoryFrame sf;
+        set_keyframe_metadata(sf, "s", mrpt::containers::yaml(str), mrpt::Clock::fromDouble(1.0));
+        const auto md = get_keyframe_metadata(sf);
+        ASSERT_(md);
+        ASSERT_EQUAL_((*md)["s"].node().typeName(), std::string("scalar(std::string)"));
+        ASSERT_EQUAL_((*md)["s"].as<std::string>(), str);
+    }
+    // Strings that read as numbers, booleans or null: depending on the MRPT
+    // version, the printer or the parser treats them as such, so they may be
+    // refused, but are never stored wrong
+    for (const std::string str : {"1.0", "true", "~", "yes", "-3"})
     {
         mrpt::obs::CSensoryFrame sf;
         try
@@ -208,15 +229,8 @@ void test_strings_read_back()
         }
         catch (const std::exception&)
         {
-            // Never written wrong: refused, and nothing changed. Released MRPT
-            // parsers before 3.7 type some quoted scalars by their contents,
-            // so those strings cannot be stored there.
             ASSERT_(!find_keyframe_metadata_obs(sf));
-#if MRPT_VERSION >= 0x030700
-            THROW_EXCEPTION("Could not store the string '" + str + "'");
-#else
             continue;
-#endif
         }
         const auto md = get_keyframe_metadata(sf);
         ASSERT_(md);
@@ -227,10 +241,13 @@ void test_strings_read_back()
     mrpt::obs::CSensoryFrame plain;
     set_keyframe_metadata(plain, "s", mrpt::containers::yaml(std::string("closed")), {});
     ASSERT_EQUAL_(textOf(plain), std::string("s: closed\n"));
-    // Pre-quoted strings are written as they are:
+    // Pre-quoted strings stand for their contents (and are written as they are
+    // if the printer does not quote)
     mrpt::obs::CSensoryFrame pre;
     set_keyframe_metadata(pre, "b", mrpt::containers::yaml(std::string("'[1 2 3]'")), {});
-    ASSERT_EQUAL_(textOf(pre), std::string("b: '[1 2 3]'\n"));
+    ASSERT_EQUAL_(
+        textOf(pre),
+        printerQuotes() ? std::string("b: \"[1 2 3]\"\n") : std::string("b: '[1 2 3]'\n"));
     ASSERT_EQUAL_(
         get_keyframe_metadata(pre).value()["b"].as<std::string>(), std::string("[1 2 3]"));
 
@@ -289,7 +306,15 @@ void test_whole_map_equals_key_by_key()
 
     mrpt::obs::CSensoryFrame sf;
     set_keyframe_metadata(sf, m, mrpt::Clock::fromDouble(1.0));
-    ASSERT_EQUAL_(textOf(sf), ss.str());
+    if (!printerQuotes())
+    {
+        ASSERT_EQUAL_(textOf(sf), ss.str());
+    }
+    // Printers that quote strings would write the odometry's pre-quoted
+    // strings with their quotes: the helper writes what they stand for
+    const auto md = get_keyframe_metadata(sf).value();
+    ASSERT_EQUAL_(md["frame_bbox_min"].as<std::string>(), std::string("[-1.5 2.25 -0.75]"));
+    ASSERT_EQUAL_(md["deskew_twist"].asSequence().size(), 6UL);
 }
 
 void test_flow_map_and_errors()
