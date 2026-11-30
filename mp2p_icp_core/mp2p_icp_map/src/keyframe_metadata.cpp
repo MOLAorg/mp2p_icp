@@ -505,6 +505,14 @@ void verify(
     bool checkOthers)
 {
     const auto y = parsedMap(text);
+    // A newer format may give the keys another meaning: not ours to change
+    if (y.isMap() && y.has("version"))
+    {
+        ASSERTMSG_(
+            y["version"].as<int>() <= mp2p_icp::KEYFRAME_METADATA_VERSION,
+            "set_keyframe_metadata(): the metadata is of a newer format version (" +
+                y["version"].as<std::string>() + ")");
+    }
     for (const auto& [key, value] : keys)
     {
         if (value.isNullNode())

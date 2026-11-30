@@ -43,6 +43,7 @@ int commandJoin()
     // Place ids (keyframe metadata) of each map follow those of the previous
     // ones, so places of different maps stay apart:
     uint64_t nextPlaceId = 0;
+    bool     warnedNewer = false;
     for (size_t i = 1; i < lstCmds.size(); i++)
     {
         const std::string      file   = lstCmds.at(i);
@@ -54,7 +55,20 @@ int commandJoin()
             auto       kf = sm.get(k);
             const auto place =
                 kf.sf ? mp2p_icp_filters::KeyframePlace::FromKeyframe(*kf.sf) : std::nullopt;
-            if (place)
+            const auto md = place ? mp2p_icp::get_keyframe_metadata(*kf.sf) : std::nullopt;
+            if (md &&
+                mp2p_icp::keyframe_metadata_version(*md) > mp2p_icp::KEYFRAME_METADATA_VERSION)
+            {
+                // A newer format: its place is not ours to renumber
+                if (!warnedNewer)
+                {
+                    std::cout << "Warning: '" << file
+                              << "' has keyframe metadata of a newer format version: its place ids "
+                                 "are kept as they are (they may clash with other maps)\n";
+                    warnedNewer = true;
+                }
+            }
+            else if (place)
             {
                 const uint64_t id = place->id + offset;
                 ASSERTMSG_(
@@ -65,8 +79,7 @@ int commandJoin()
                 {
                     // Only the id changes: other fields of the entry are kept
                     auto entry =
-                        mrpt::containers::yaml(mp2p_icp::get_keyframe_metadata(*kf.sf)
-                                                   .value()[mp2p_icp_filters::KEYFRAME_PLACE_KEY]);
+                        mrpt::containers::yaml((*md)[mp2p_icp_filters::KEYFRAME_PLACE_KEY]);
                     entry["id"] = id;
                     auto sf     = std::make_shared<mrpt::obs::CSensoryFrame>(*kf.sf);
                     mp2p_icp::set_keyframe_metadata(

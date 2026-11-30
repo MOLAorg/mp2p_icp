@@ -93,8 +93,9 @@ constexpr int KEYFRAME_METADATA_VERSION = 1;
  *  added. Copies of a CSimpleMap share their sensory frames, so to leave other
  *  maps unchanged, copy the CSensoryFrame first and change the copy.
  *
- *  \exception std::exception If the existing comment is not a YAML map, the
- *  key is empty, or the result would not read back as described.
+ *  \exception std::exception If the existing comment is not a YAML map or is
+ *  of a newer format version (a `version` above KEYFRAME_METADATA_VERSION),
+ *  the key is empty, or the result would not read back as described.
  */
 void set_keyframe_metadata(
     mrpt::obs::CSensoryFrame& sf, const std::string& key, const mrpt::containers::yaml& value,

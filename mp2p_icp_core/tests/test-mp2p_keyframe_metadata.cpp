@@ -85,8 +85,20 @@ void test_legacy_without_version()
     ASSERT_EQUAL_(keyframe_metadata_version(*md), 1);
     ASSERT_EQUAL_((*md)["frame_bbox_min"].as<std::string>(), std::string("[-1.5 2.25 -0.75]"));
 
-    const auto v2 = keyframeWith(std::string("version: 2\n") + LEGACY_TEXT);
+    auto v2 = keyframeWith(std::string("version: 2\n") + LEGACY_TEXT);
     ASSERT_EQUAL_(keyframe_metadata_version(*get_keyframe_metadata(v2)), 2);
+    // A newer format is read, but not changed
+    bool refused = false;
+    try
+    {
+        set_keyframe_metadata(v2, "place", mrpt::containers::yaml(1));
+    }
+    catch (const std::exception&)
+    {
+        refused = true;
+    }
+    ASSERT_(refused);
+    ASSERT_EQUAL_(textOf(v2), std::string("version: 2\n") + LEGACY_TEXT);
 
     // Only the comment with the metadata label counts:
     mrpt::obs::CSensoryFrame other;
