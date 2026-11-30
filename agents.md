@@ -225,7 +225,7 @@ MRPT is the `mrpt3` release: MRPT 3 is required, so tests against MRPT 2.x versi
 | `MRPT_HAS_METRIC_MAP_POINTS_VIEW` | `mp2p_icp_map/src/metricmap.cpp` | MRPT | 3.5.3 | 2026-11-03 | no: lyrical (3.3.1) |
 | `MRPT_VERSION < 0x030600` | `FilterTransformPointCloud.cpp`, `FilterMerge.cpp` | MRPT | 3.6.0 | 2026-10-31 | no: lyrical (3.3.1) |
 | `NANOFLANN_VERSION >= 0x150`, `< 0x150` | `mp2p_icp_filters/src/plane_segmentation.cpp` | nanoflann_vendor | 1.5.0 | 2026-11-25 | yes: ready to remove |
-| `MRPT_VERSION >= 0x030700` | `tests/test-mp2p_keyframe_metadata.cpp` (strings that older parsers type by their contents) | MRPT | 3.7.0 (unreleased) | 2026-11-30 | no |
+| `MRPT_VERSION >= 0x030700` | `tests/test-mp2p_keyframe_metadata.cpp` (quoted scalars that older parsers type by their contents) | MRPT | 3.7.0 (tagged 2026-11-28, not in any binary sync yet) | 2026-11-30 | no: 3.6.2 in the stable syncs |
 
 Not listed, as optional dependencies: `MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION`, `MP2P_HAS_TBB`,
 `MP2P_HAS_SSE2`, `MP2P_HAS_AVX`.
