@@ -17,12 +17,14 @@
  *         tilt error depends on place, with a revisit of the lower storey.
  */
 
+#include <mp2p_icp/keyframe_metadata.h>
 #include <mp2p_icp_filters/simplemap_partition.h>
 #include <mrpt/core/bits_math.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/maps/CSimpleMap.h>
 #include <mrpt/maps/CSimplePointsMap.h>
 #include <mrpt/math/CQuaternion.h>
+#include <mrpt/obs/CObservationComment.h>
 #include <mrpt/obs/CObservationPointCloud.h>
 #include <mrpt/obs/CSensoryFrame.h>
 #include <mrpt/poses/CPose3DPDFGaussian.h>
@@ -282,6 +284,12 @@ void writeSimplemap(
         obs->pointcloud  = pc;
         auto sf          = mrpt::obs::CSensoryFrame::Create();
         sf->insert(obs);
+        // Keyframe metadata of another tool, which must be kept:
+        auto md         = mrpt::obs::CObservationComment::Create();
+        md->timestamp   = obs->timestamp;
+        md->sensorLabel = "metadata";
+        md->text        = "frame_bbox_min: '[-1 -1 -1]'\nframe_bbox_max: '[1 1 1]'\n";
+        sf->insert(md);
         auto pose  = mrpt::poses::CPose3DPDFGaussian::Create();
         pose->mean = mapPath.p[k];
         sm.insert(pose, sf);
@@ -368,7 +376,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         ASSERT_(mrpt::system::createDirectory(dir));
         const std::string smIn  = dir + "/in.simplemap";
         const std::string tumIn = dir + "/dense.tum";
-        const std::string part  = dir + "/part.yaml";
+        const std::string part  = dir + "/in_places.simplemap";  // with the places
 
         const auto truth   = densePath(false);
         const auto mapPath = densePath(true);
@@ -377,7 +385,13 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 
         // The storeys are different places; both visits of the lower one, one:
         ASSERT_EQUAL_(run("partition", smIn + " " + part), 0);
-        const auto p = mp2p_icp_filters::SimplemapPartition::load_from_file(part);
+        mrpt::maps::CSimpleMap smPart;
+        ASSERT_(smPart.loadFromFile(part));
+        for (const auto& kf : smPart)
+        {
+            ASSERT_(mp2p_icp_filters::KeyframePlace::FromKeyframe(*kf.sf));
+        }
+        const auto p = mp2p_icp_filters::simplemap_partition_from_places(smPart);
         ASSERT_EQUAL_(p.keyframe_count(), static_cast<size_t>(DURATION));
         std::set<uint32_t> lowFirst;
         std::set<uint32_t> lowLast;
@@ -413,8 +427,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         // By submap: level, and the revisits keep their true height difference
         const std::string tumSub = dir + "/sub.tum";
         ASSERT_EQUAL_(
-            run("level-walls", smIn + " " + dir + "/sub.simplemap --by-submap " + part +
-                                   " --input-tum " + tumIn + " --output-tum " + tumSub),
+            run("level-walls", part + " " + dir + "/sub.simplemap --by-submap --input-tum " +
+                                   tumIn + " --output-tum " + tumSub),
             0);
         const auto sub    = readTum(tumSub);
         const auto subErr = revisitError(sub, truth);
@@ -454,8 +468,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         {
             const std::string t = dir + "/est_only.tum";
             ASSERT_EQUAL_(
-                run("level-walls", smIn + " --estimate-only --by-submap " + part + " --input-tum " +
-                                       tumIn + " --output-tum " + t),
+                run("level-walls", part + " --estimate-only --by-submap --input-tum " + tumIn +
+                                       " --output-tum " + t),
                 0);
             ASSERT_(mrpt::system::fileExists(t));
         }
@@ -464,69 +478,69 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         for (const char* opts : {" --max-correction-deg 1.0", " --max-window-sigma-deg 0.0001"})
         {
             const std::string o = dir + "/refused.simplemap";
-            ASSERT_(run("level-walls", smIn + " " + o + " --by-submap " + part + opts) != 0);
+            ASSERT_(run("level-walls", part + " " + o + " --by-submap" + opts) != 0);
             ASSERT_(!mrpt::system::fileExists(o));
         }
         // Floors that slope where walls are plumb, everywhere: refused
         {
             const std::string smSloped = dir + "/sloped.simplemap";
-            const std::string pSloped  = dir + "/sloped.yaml";
+            const std::string pSloped  = dir + "/sloped_places.simplemap";
             writeSimplemap(smSloped, mapPath, 4.0);
             ASSERT_EQUAL_(run("partition", smSloped + " " + pSloped), 0);
             ASSERT_(
-                run("level-walls",
-                    smSloped + " " + dir + "/sloped_out.simplemap --by-submap " + pSloped) != 0);
+                run("level-walls", pSloped + " " + dir + "/sloped_out.simplemap --by-submap") != 0);
             ASSERT_(!mrpt::system::fileExists(dir + "/sloped_out.simplemap"));
         }
         // Keyframes without timestamps: fine without a dense path
         {
             const std::string smNoT = dir + "/no_stamps.simplemap";
-            const std::string pNoT  = dir + "/no_stamps.yaml";
+            const std::string pNoT  = dir + "/no_stamps_places.simplemap";
             writeSimplemap(smNoT, mapPath, 0, false);
             ASSERT_EQUAL_(run("partition", smNoT + " " + pNoT), 0);
             ASSERT_EQUAL_(
-                run("level-walls",
-                    smNoT + " " + dir + "/no_stamps_out.simplemap --by-submap " + pNoT),
-                0);
+                run("level-walls", pNoT + " " + dir + "/no_stamps_out.simplemap --by-submap"), 0);
         }
         // Outputs that would overwrite an input, through a hard link too:
         {
-            const std::string link = dir + "/link.simplemap";
+            const std::string link     = dir + "/link.simplemap";
+            const std::string linkPart = dir + "/link_places.simplemap";
             std::error_code   ec;
             std::filesystem::create_hard_link(smIn, link, ec);
             if (!ec)
             {
                 ASSERT_(run("partition", smIn + " " + link) != 0);
-                ASSERT_(run("level-walls", smIn + " " + link + " --by-submap " + part) != 0);
             }
-            ASSERT_(run("level-walls", smIn + " " + part + " --by-submap " + part) != 0);
-            // A dangling link to the partition file it is about to write:
+            std::filesystem::create_hard_link(part, linkPart, ec);
+            if (!ec)
+            {
+                ASSERT_(run("level-walls", part + " " + linkPart + " --by-submap") != 0);
+            }
+            ASSERT_(run("level-walls", part + " " + part + " --by-submap") != 0);
+            // A dangling link to the simple-map it is about to write:
             const std::string dangling = dir + "/dangling.mm";
-            std::filesystem::create_symlink("new_part.yaml", dangling, ec);
+            std::filesystem::create_symlink("new_places.simplemap", dangling, ec);
             if (!ec)
             {
                 ASSERT_(
-                    run("partition",
-                        smIn + " " + dir + "/new_part.yaml --output-colored-map " + dangling) != 0);
-                ASSERT_(!mrpt::system::fileExists(dir + "/new_part.yaml"));
+                    run("partition", smIn + " " + dir +
+                                         "/new_places.simplemap --output-colored-map " +
+                                         dangling) != 0);
+                ASSERT_(!mrpt::system::fileExists(dir + "/new_places.simplemap"));
             }
             // The same new file, named relative to the working directory in two ways:
             const auto cwd = std::filesystem::current_path();
             std::filesystem::current_path(dir);
-            const int same = run("partition", smIn + " same.yaml --output-colored-map ./same.yaml");
+            const int same =
+                run("partition", smIn + " same.simplemap --output-colored-map ./same.simplemap");
             std::filesystem::current_path(cwd);
             ASSERT_(same != 0);
-            ASSERT_(!mrpt::system::fileExists(dir + "/same.yaml"));
+            ASSERT_(!mrpt::system::fileExists(dir + "/same.simplemap"));
             ASSERT_(
-                run("level-walls", smIn + " --estimate-only --by-submap " + part + " --input-tum " +
-                                       tumIn + " --output-tum " + tumIn) != 0);
+                run("level-walls", part + " --estimate-only --by-submap --input-tum " + tumIn +
+                                       " --output-tum " + tumIn) != 0);
         }
-        // A partition of a map with other keyframe stamps is refused:
-        {
-            const std::string smLate = dir + "/late.simplemap";
-            writeSimplemap(smLate, mapPath, 0, true, 1.0);
-            ASSERT_(run("level-walls", smLate + " --estimate-only --by-submap " + part) != 0);
-        }
+        // A map without places is refused:
+        ASSERT_(run("level-walls", smIn + " --estimate-only --by-submap") != 0);
         // A map tilted by a small constant amount (0.7 deg) is leveled:
         {
             const auto E = mrpt::poses::CPose3D::FromYawPitchRoll(
@@ -537,15 +551,15 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
                 q = E + q;
             }
             const std::string smT  = dir + "/tilted.simplemap";
-            const std::string pT   = dir + "/tilted.yaml";
+            const std::string pT   = dir + "/tilted_places.simplemap";
             const std::string tIn  = dir + "/tilted.tum";
             const std::string tOut = dir + "/tilted_out.tum";
             writeTum(tIn, tilted);
             writeSimplemap(smT, tilted);
             ASSERT_EQUAL_(run("partition", smT + " " + pT), 0);
             ASSERT_EQUAL_(
-                run("level-walls", smT + " --estimate-only --by-submap " + pT + " --input-tum " +
-                                       tIn + " --output-tum " + tOut),
+                run("level-walls", pT + " --estimate-only --by-submap --input-tum " + tIn +
+                                       " --output-tum " + tOut),
                 0);
             const double err = maxTiltError(readTum(tOut), truth);
             std::cout << mrpt::format("Constant 0.7 deg tilt: leveled to %.3f deg\n", err);
@@ -560,7 +574,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         {
             const auto        mapLvl = densePath(true, true);
             const std::string smW    = dir + "/wave.simplemap";
-            const std::string pW     = dir + "/wave.yaml";
+            const std::string pW     = dir + "/wave_places.simplemap";
             const std::string tIn    = dir + "/wave.tum";
             const std::string tSub   = dir + "/wave_sub.tum";
             const std::string tWhole = dir + "/wave_whole.tum";
@@ -568,7 +582,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
             writeSimplemap(smW, mapLvl, 0, true, 0, WAVE);
             ASSERT_EQUAL_(run("partition", smW + " " + pW), 0);
             ASSERT_EQUAL_(
-                run("level-walls", smW + " --estimate-only --by-submap " + pW +
+                run("level-walls", pW + " --estimate-only --by-submap" +
                                        " --up-step-sigma-deg 3 --max-window-sigma-deg " +
                                        WAVE_MAX_SIGMA + " --input-tum " + tIn + " --output-tum " +
                                        tSub),
@@ -595,17 +609,16 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         // A map that is already level is left alone, unless asked otherwise:
         {
             const std::string smLevel   = dir + "/level.simplemap";
-            const std::string partLevel = dir + "/level_part.yaml";
+            const std::string partLevel = dir + "/level_places.simplemap";
             writeSimplemap(smLevel, truth);
             ASSERT_EQUAL_(run("partition", smLevel + " " + partLevel), 0);
             ASSERT_(
-                run("level-walls",
-                    smLevel + " " + dir + "/level_out.simplemap --by-submap " + partLevel) != 0);
+                run("level-walls", partLevel + " " + dir + "/level_out.simplemap --by-submap") !=
+                0);
             ASSERT_(!mrpt::system::fileExists(dir + "/level_out.simplemap"));
             ASSERT_EQUAL_(
-                run("level-walls", smLevel + " " + dir +
-                                       "/level_out.simplemap --min-significance 0 --by-submap " +
-                                       partLevel),
+                run("level-walls", partLevel + " " + dir +
+                                       "/level_out.simplemap --min-significance 0 --by-submap"),
                 0);  // --piecewise applies the test only when asked:
             const std::string pwOut = dir + "/level_pw.simplemap";
             ASSERT_(
@@ -615,14 +628,49 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
             ASSERT_EQUAL_(run("level-walls", smLevel + " " + pwOut + " --piecewise 20"), 0);
         }
 
-        // A partition of another map is refused:
+        // The places survive cut, trim and level-walls; join renumbers them:
         {
-            mp2p_icp_filters::SimplemapPartition other = p;
-            other.keyframe_submap.pop_back();
-            other.keyframe_links.pop_back();
-            const std::string otherFile = dir + "/other.yaml";
-            other.save_to_file(otherFile);
-            ASSERT_(run("level-walls", smIn + " --estimate-only --by-submap " + otherFile) != 0);
+            const auto placeIds = [](const std::string& file)
+            {
+                mrpt::maps::CSimpleMap m;
+                ASSERT_(m.loadFromFile(file));
+                std::vector<uint32_t> ids;
+                for (const auto& kf : m)
+                {
+                    const auto pl = mp2p_icp_filters::KeyframePlace::FromKeyframe(*kf.sf);
+                    ASSERT_(pl);
+                    ids.push_back(pl->id);
+                }
+                return ids;
+            };
+            const auto ids = placeIds(part);
+            ASSERT_(placeIds(dir + "/sub.simplemap") == ids);
+
+            const std::string cut = dir + "/cut.simplemap";
+            ASSERT_EQUAL_(run("cut", part + " --from 10 --to 59 --output " + cut), 0);
+            ASSERT_((placeIds(cut) == std::vector<uint32_t>(ids.begin() + 10, ids.begin() + 60)));
+
+            const std::string joined = dir + "/joined.simplemap";
+            ASSERT_EQUAL_(run("join", part + " " + part + " --output " + joined), 0);
+            const auto     j      = placeIds(joined);
+            const uint32_t offset = *std::max_element(ids.begin(), ids.end()) + 1;
+            ASSERT_EQUAL_(j.size(), 2 * ids.size());
+            for (size_t k = 0; k < ids.size(); k++)
+            {
+                ASSERT_EQUAL_(j[k], ids[k]);
+                ASSERT_EQUAL_(j[ids.size() + k], ids[k] + offset);
+            }
+            // The other metadata entries are kept as they were:
+            mrpt::maps::CSimpleMap a;
+            mrpt::maps::CSimpleMap b;
+            ASSERT_(a.loadFromFile(part));
+            ASSERT_(b.loadFromFile(joined));
+            const auto textOf = [](const mrpt::obs::CSensoryFrame& sf)
+            { return mp2p_icp::find_keyframe_metadata_obs(sf)->text; };
+            const auto ta = textOf(*a.get(0).sf);
+            const auto tb = textOf(*b.get(a.size()).sf);
+            ASSERT_(ta.find("place:") != std::string::npos);
+            ASSERT_EQUAL_(ta.substr(0, ta.find("place:")), tb.substr(0, tb.find("place:")));
         }
         mrpt::system::deleteFilesInDirectory(dir, true);
         std::cout << "All tests passed.\n";

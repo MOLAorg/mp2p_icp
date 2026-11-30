@@ -91,6 +91,25 @@ void writeColoredMap(
 
 }  // namespace
 
+mp2p_icp_filters::SimplemapPartitionParams partitionParamsFromCli()
+{
+    mp2p_icp_filters::SimplemapPartitionParams p;
+    p.sample_distance            = cli->arg_sample_distance;
+    p.sample_angle_deg           = cli->arg_sample_angle_deg;
+    p.decimation_voxel           = cli->arg_overlap_decimation;
+    p.signature.voxel_size       = cli->arg_overlap_voxel;
+    p.signature.max_range        = cli->arg_overlap_max_range;
+    p.partition.max_ncut         = cli->arg_max_ncut;
+    p.partition.max_cut_contrast = cli->arg_max_cut_contrast;
+    p.partition.min_part_size    = cli->arg_min_submap_nodes;
+    if (!cli->arg_pipeline.empty())
+    {
+        ASSERT_FILE_EXISTS_(cli->arg_pipeline);
+        p.pipeline = mp2p_icp::load_yaml_file(cli->arg_pipeline);
+    }
+    return p;
+}
+
 int commandPartition()
 {
     const auto& lstCmds = cli->argCmd;
@@ -109,11 +128,10 @@ int commandPartition()
     // Checked before the map is loaded: no output may overwrite the input or another output
     {
         const std::string& mapOut = cli->arg_output_colored_map;
-        ASSERTMSG_(
-            !same_file(outFile, inFile), "The partition file must not be the input simple-map");
+        ASSERTMSG_(!same_file(outFile, inFile), "The output simple-map must not be the input one");
         ASSERTMSG_(
             mapOut.empty() || (!same_file(mapOut, inFile) && !same_file(mapOut, outFile)),
-            "--output-colored-map must not be the input simple-map nor the partition file");
+            "--output-colored-map must not be the input nor the output simple-map");
     }
 
     mrpt::maps::CSimpleMap sm = read_input_sm_from_cli(inFile);
@@ -127,20 +145,7 @@ int commandPartition()
         std::cout << "Using lazy-load base dir: " << lazyBaseDir << std::endl;
     }
 
-    mp2p_icp_filters::SimplemapPartitionParams p;
-    p.sample_distance            = cli->arg_sample_distance;
-    p.sample_angle_deg           = cli->arg_sample_angle_deg;
-    p.decimation_voxel           = cli->arg_overlap_decimation;
-    p.signature.voxel_size       = cli->arg_overlap_voxel;
-    p.signature.max_range        = cli->arg_overlap_max_range;
-    p.partition.max_ncut         = cli->arg_max_ncut;
-    p.partition.max_cut_contrast = cli->arg_max_cut_contrast;
-    p.partition.min_part_size    = cli->arg_min_submap_nodes;
-    if (!cli->arg_pipeline.empty())
-    {
-        ASSERT_FILE_EXISTS_(cli->arg_pipeline);
-        p.pipeline = mp2p_icp::load_yaml_file(cli->arg_pipeline);
-    }
+    const auto p = partitionParamsFromCli();
 
     mp2p_icp_filters::SimplemapPartitionStats stats;
     const auto part = mp2p_icp_filters::partition_simplemap(sm, p, &stats);
@@ -178,8 +183,10 @@ int commandPartition()
             unclear ? " (unclear: no clear boundary inside)" : "");
     }
 
-    part.save_to_file(outFile);
-    std::cout << "Partition written to: '" << outFile << "'\n";
+    // Each keyframe keeps its place in its metadata, under "place":
+    mp2p_icp_filters::write_keyframe_places(sm, part, mp2p_icp_filters::partition_params_hash(p));
+    ASSERTMSG_(sm.saveToFile(outFile), "Error writing the output simple-map: " + outFile);
+    std::cout << "Simple-map with the place of each keyframe written to: '" << outFile << "'\n";
 
     if (!cli->arg_output_colored_map.empty())
     {
@@ -205,7 +212,7 @@ int printCommandsPartition(bool showErrorMsg)
         stderr,
         R"XXX(Usage:
 
-    sm-cli partition <input.simplemap> <output_partition.yaml>
+    sm-cli partition <input.simplemap> <output.simplemap>
         [--pipeline <sm2mm-pipeline.yaml>]  # keyframes to points (default: built-in)
         [--sample-distance 2.0]             # distance between graph nodes [m]
         [--sample-angle-deg 30]             # rotation between graph nodes [deg]
@@ -231,7 +238,10 @@ most similar neighbor (pairs below the minimum similarity are not edges, and
 disconnected parts are always split). A walk in the open has low cuts anywhere
 but no clear one; such submaps are kept whole and flagged as unclear.
 
-The output is read by `sm-cli level-walls --by-submap`.
+The output is the same simple-map, with the place of each keyframe in its
+metadata (the "place" entry of the keyframe metadata comment: the submap id,
+its flags, and a hash of these options). Other metadata is kept. It is read by
+`sm-cli level-walls --by-submap`.
 
 )XXX");
 

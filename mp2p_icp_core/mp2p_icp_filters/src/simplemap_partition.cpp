@@ -18,6 +18,7 @@
  * @date   Nov 27, 2026
  */
 
+#include <mp2p_icp/keyframe_metadata.h>
 #include <mp2p_icp/metricmap.h>
 #include <mp2p_icp_filters/simplemap_partition.h>
 #include <mp2p_icp_filters/sm2mm.h>
@@ -30,16 +31,15 @@
 #include <mrpt/obs/CObservationRotatingScan.h>
 #include <mrpt/obs/CObservationVelodyneScan.h>
 #include <mrpt/poses/CPose3D.h>
-#include <mrpt/system/filesystem.h>
 
 #include <Eigen/Dense>
 #include <Eigen/SparseCholesky>
 #include <Eigen/SparseCore>
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <functional>
 #include <map>
+#include <sstream>
 
 #if defined(MP2P_HAS_TBB)
 #include <tbb/blocked_range.h>
@@ -50,7 +50,6 @@ namespace mp2p_icp_filters
 {
 namespace
 {
-constexpr const char* FORMAT_NAME = "mp2p_icp_simplemap_partition";
 
 // Observations that hold range data: their sensor is the origin of their points
 bool isRangeObservation(const mrpt::obs::CObservation& obs)
@@ -221,49 +220,6 @@ filters:
         voxel));
 }
 
-mrpt::Clock::time_point fingerprint_stamp(const mrpt::obs::CSensoryFrame& sf)
-{
-    for (const auto& obs : sf)
-    {
-        if (obs && obs->timestamp != mrpt::Clock::time_point())
-        {
-            return obs->timestamp;
-        }
-    }
-    return {};
-}
-
-uint64_t keyframe_stamps_fingerprint(const std::vector<mrpt::Clock::time_point>& stamps)
-{
-    // FNV-1a over the keyframe count and the first stamp of each keyframe
-    uint64_t   h   = 1469598103934665603ULL;
-    const auto mix = [&h](uint64_t v)
-    {
-        for (int b = 0; b < 8; b++)
-        {
-            h ^= (v >> (8 * b)) & 0xFF;
-            h *= 1099511628211ULL;
-        }
-    };
-    mix(stamps.size());
-    for (const auto& t : stamps)
-    {
-        mix(static_cast<uint64_t>(t.time_since_epoch().count()));
-    }
-    return h;
-}
-
-uint64_t simplemap_fingerprint(const mrpt::maps::CSimpleMap& sm)
-{
-    std::vector<mrpt::Clock::time_point> stamps;
-    stamps.reserve(sm.size());
-    for (const auto& [pose, sf, twist] : sm)
-    {
-        stamps.push_back(sf ? fingerprint_stamp(*sf) : mrpt::Clock::time_point());
-    }
-    return keyframe_stamps_fingerprint(stamps);
-}
-
 bool keyframe_is_node(
     const mrpt::poses::CPose3D& previousNode, const mrpt::poses::CPose3D& pose,
     const SimplemapPartitionParams& params)
@@ -308,159 +264,14 @@ std::vector<std::vector<size_t>> SimplemapPartition::submap_keyframes() const
     return out;
 }
 
-void SimplemapPartition::save_to_file(const std::string& file) const
+namespace
 {
-    std::ofstream f(file);
-    ASSERTMSG_(f.is_open(), "Cannot write partition file: " + file);
-    f << "# Keyframe submaps of a simple-map (sm-cli partition)\n";
-    f << "format: " << FORMAT_NAME << "\n";
-    f << "version: 1\n";
-    f << "keyframe_count: " << keyframe_count() << "\n";
-    f << "map_fingerprint: '"
-      << mrpt::format("%016llx", static_cast<unsigned long long>(map_fingerprint)) << "'\n";
-    f << "submap_count: " << submap_count() << "\n";
-    const auto writeList = [&f](const char* name, const std::vector<uint32_t>& v)
-    {
-        if (v.empty())
-        {
-            return;
-        }
-        f << name << ": [";
-        for (size_t i = 0; i < v.size(); i++)
-        {
-            f << (i > 0 ? ", " : "") << v[i];
-        }
-        f << "]\n";
-    };
-    writeList("submap_ids", submap_ids);
-    writeList("submap_flags", submap_flags);
-    f << "# [keyframe, submap, voxels] per node\n";
-    f << "nodes:\n";
-    for (size_t n = 0; n < node_keyframe.size(); n++)
-    {
-        f << "  - [" << node_keyframe[n] << ", " << node_submap[n] << ", " << node_voxels[n]
-          << "]\n";
-    }
-    f << "# [node_i, node_j, similarity]\n";
-    f << "node_edges:\n";
-    for (const auto& e : node_edges)
-    {
-        f << mrpt::format("  - [%u, %u, %.5f]\n", e.i, e.j, e.w);
-    }
-    f << "# [submap, node, similarity, node, similarity, ...] per keyframe\n";
-    f << "keyframes:\n";
-    for (size_t k = 0; k < keyframe_submap.size(); k++)
-    {
-        f << "  - [" << keyframe_submap[k];
-        for (const auto& [node, w] : keyframe_links[k])
-        {
-            f << mrpt::format(", %u, %.5f", node, w);
-        }
-        f << "]\n";
-    }
-    f.close();
-    ASSERTMSG_(!f.fail(), "Error writing partition file: " + file);
-}
-
-SimplemapPartition SimplemapPartition::load_from_file(const std::string& file)
-{
-    MRPT_START
-    ASSERT_FILE_EXISTS_(file);
-    const auto y = mrpt::containers::yaml::FromFile(file);
-    ASSERTMSG_(
-        y.has("format") && y["format"].as<std::string>() == FORMAT_NAME,
-        "Not a simple-map partition file: " + file);
-    ASSERTMSG_(y["version"].as<int>() == 1, "Unsupported partition file version: " + file);
-
-    SimplemapPartition p;
-    if (y.has("map_fingerprint"))
-    {
-        p.map_fingerprint = std::stoull(y["map_fingerprint"].as<std::string>(), nullptr, 16);
-    }
-    if (y.has("nodes") && y["nodes"].isSequence())
-    {
-        for (const auto& row : y["nodes"].asSequence())
-        {
-            const auto& r = row.asSequence();
-            ASSERT_EQUAL_(r.size(), 3UL);
-            p.node_keyframe.push_back(r[0].as<uint32_t>());
-            p.node_submap.push_back(r[1].as<uint32_t>());
-            p.node_voxels.push_back(r[2].as<uint32_t>());
-        }
-    }
-    if (y.has("node_edges") && y["node_edges"].isSequence())
-    {
-        for (const auto& row : y["node_edges"].asSequence())
-        {
-            const auto& r = row.asSequence();
-            ASSERT_EQUAL_(r.size(), 3UL);
-            p.node_edges.push_back({r[0].as<uint32_t>(), r[1].as<uint32_t>(), r[2].as<double>()});
-        }
-    }
-    ASSERTMSG_(y.has("keyframes") && y["keyframes"].isSequence(), "Missing 'keyframes': " + file);
-    for (const auto& row : y["keyframes"].asSequence())
-    {
-        const auto& r = row.asSequence();
-        ASSERT_(!r.empty() && r.size() % 2 == 1);
-        p.keyframe_submap.push_back(r[0].as<uint32_t>());
-        auto& links = p.keyframe_links.emplace_back();
-        for (size_t i = 1; i < r.size(); i += 2)
-        {
-            links.emplace_back(r[i].as<uint32_t>(), r[i + 1].as<double>());
-        }
-    }
-    ASSERT_EQUAL_(p.keyframe_count(), y["keyframe_count"].as<size_t>());
-    const auto nSubmaps = y["submap_count"].as<size_t>();
-    const auto readList = [&](const char* name, std::vector<uint32_t>& v)
-    {
-        if (!y.has(name) || !y[name].isSequence())
-        {
-            return;
-        }
-        for (const auto& e : y[name].asSequence())
-        {
-            v.push_back(e.as<uint32_t>());
-        }
-        ASSERTMSG_(
-            v.empty() || v.size() == nSubmaps,
-            mrpt::format("Partition file: '%s' must be empty or have one entry per submap", name));
-    };
-    readList("submap_ids", p.submap_ids);
-    readList("submap_flags", p.submap_flags);
-    for (const auto sm : p.node_submap)
-    {
-        ASSERTMSG_(sm < nSubmaps, "Partition file: node submap out of range");
-    }
-    for (const auto sm : p.keyframe_submap)
-    {
-        ASSERTMSG_(sm < nSubmaps, "Partition file: keyframe submap out of range");
-    }
-
-    const size_t nNodes = p.node_keyframe.size();
-    for (const auto kf : p.node_keyframe)
-    {
-        ASSERTMSG_(kf < p.keyframe_count(), "Partition file: node keyframe out of range");
-    }
-    for (const auto& e : p.node_edges)
-    {
-        ASSERTMSG_(e.i < nNodes && e.j < nNodes, "Partition file: edge node out of range");
-    }
-    for (const auto& links : p.keyframe_links)
-    {
-        for (const auto& [node, w] : links)
-        {
-            ASSERTMSG_(node < nNodes, "Partition file: keyframe link to an unknown node");
-        }
-    }
-    return p;
-    MRPT_END
-}
-
-SimplemapPartition partition_simplemap(
+// The nodes of a partition, their graph and the links of every keyframe: all
+// but the submaps. Its stats are those of these steps.
+SimplemapPartition keyframeGraph(
     const mrpt::maps::CSimpleMap& sm, const SimplemapPartitionParams& params,
-    SimplemapPartitionStats* stats)
+    SimplemapPartitionStats& stats)
 {
-    MRPT_START
     const size_t N = sm.size();
     ASSERT_GT_(N, 0UL);
     ASSERT_GT_(params.max_keyframe_links, 0UL);
@@ -496,7 +307,6 @@ SimplemapPartition partition_simplemap(
     const auto pipeline = params.pipeline.empty()
                               ? decimated_keyframes_pipeline(params.decimation_voxel)
                               : params.pipeline;
-    out.map_fingerprint = simplemap_fingerprint(sm);
 
     const auto parallelFor = [](size_t n, size_t grain, const std::function<void(size_t)>& f)
     {
@@ -565,6 +375,47 @@ SimplemapPartition partition_simplemap(
         });
     const double t2 = mrpt::Clock::nowDouble();
 
+    stats.nodes_seconds     = t1 - t0;
+    stats.keyframes_seconds = t2 - t1;
+    stats.signature_voxels  = voxels;
+    return out;
+}
+
+// Each keyframe without a submap (false in `assigned`) takes that of the
+// closest one in the sequence with one.
+void fillFromClosest(std::vector<uint32_t>& keyframeSubmap, const std::vector<bool>& assigned)
+{
+    const auto closest = closestInSequence(assigned);
+    for (size_t k = 0; k < keyframeSubmap.size(); k++)
+    {
+        if (!assigned[k] && closest[k])
+        {
+            keyframeSubmap[k] = keyframeSubmap[*closest[k]];
+        }
+    }
+}
+
+const std::vector<std::pair<uint32_t, const char*>>& flagNames()
+{
+    static const std::vector<std::pair<uint32_t, const char*>> names = {
+        {SimplemapPartition::SUBMAP_UNCLEAR, "unpartitioned"},
+        {SimplemapPartition::SUBMAP_CLOSED, "closed"}};
+    return names;
+}
+
+}  // namespace
+
+SimplemapPartition partition_simplemap(
+    const mrpt::maps::CSimpleMap& sm, const SimplemapPartitionParams& params,
+    SimplemapPartitionStats* stats)
+{
+    MRPT_START
+    SimplemapPartitionStats st;
+    auto                    out    = keyframeGraph(sm, params, st);
+    const size_t            N      = sm.size();
+    const size_t            nNodes = out.node_keyframe.size();
+    const double            t2     = mrpt::Clock::nowDouble();
+
     GraphPartitionStats        cutStats;
     std::vector<GraphPartInfo> parts;
     out.node_submap =
@@ -595,22 +446,179 @@ SimplemapPartition partition_simplemap(
         out.keyframe_submap[k] = out.node_submap[best->first];
         assigned[k]            = true;
     }
-    const auto closest = closestInSequence(assigned);
-    for (size_t k = 0; k < N; k++)
-    {
-        if (!assigned[k] && closest[k])
-        {
-            out.keyframe_submap[k] = out.keyframe_submap[*closest[k]];
-        }
-    }
+    fillFromClosest(out.keyframe_submap, assigned);
 
     if (stats)
     {
-        stats->nodes_seconds            = t1 - t0;
-        stats->keyframes_seconds        = t2 - t1;
+        *stats                          = st;
         stats->partition_seconds        = t3 - t2;
-        stats->signature_voxels         = voxels;
         stats->unconverged_eigen_solves = cutStats.unconverged;
+    }
+    return out;
+    MRPT_END
+}
+
+mrpt::containers::yaml KeyframePlace::to_yaml() const
+{
+    mrpt::containers::yaml y = mrpt::containers::yaml::Map();
+    y["id"]                  = static_cast<uint64_t>(id);
+    if (flags != 0)
+    {
+        auto seq = mrpt::containers::yaml::Sequence();
+        for (const auto& [bit, name] : flagNames())
+        {
+            if (flags & bit)
+            {
+                seq.asSequence().emplace_back(std::string(name));
+            }
+        }
+        y["flags"] = seq;
+    }
+    y["params_hash"] = static_cast<uint64_t>(params_hash);
+    return y;
+}
+
+std::optional<KeyframePlace> KeyframePlace::FromMetadata(const mrpt::containers::yaml& metadata)
+{
+    if (!metadata.isMap() || !metadata.has(KEYFRAME_PLACE_KEY))
+    {
+        return std::nullopt;
+    }
+    try
+    {
+        const auto    y = metadata[KEYFRAME_PLACE_KEY];
+        KeyframePlace p;
+        p.id = static_cast<uint32_t>(y["id"].as<uint64_t>());
+        if (y.has("flags") && y["flags"].isSequence())
+        {
+            for (const auto& f : y["flags"].asSequence())
+            {
+                const auto name = mrpt::containers::yaml(f).as<std::string>();
+                for (const auto& [bit, known] : flagNames())
+                {
+                    if (name == known)
+                    {
+                        p.flags |= bit;
+                    }
+                }
+            }
+        }
+        if (y.has("params_hash"))
+        {
+            p.params_hash = static_cast<uint32_t>(y["params_hash"].as<uint64_t>());
+        }
+        return p;
+    }
+    catch (const std::exception&)
+    {
+        return std::nullopt;
+    }
+}
+
+std::optional<KeyframePlace> KeyframePlace::FromKeyframe(const mrpt::obs::CSensoryFrame& sf)
+{
+    const auto md = mp2p_icp::get_keyframe_metadata(sf);
+    return md ? FromMetadata(*md) : std::nullopt;
+}
+
+uint32_t partition_params_hash(const SimplemapPartitionParams& p)
+{
+    // FNV-1a over a text with every parameter that changes the result
+    std::stringstream ss;
+    ss.precision(9);
+    ss << p.sample_distance << ' ' << p.sample_angle_deg << ' ' << p.decimation_voxel << ' '
+       << p.signature.voxel_size << ' ' << p.signature.oriented << ' ' << p.signature.max_range
+       << ' ' << p.signature.min_planar_points << ' ' << p.signature.max_planarity_ratio << ' '
+       << p.graph.min_similarity << ' ' << p.partition.max_ncut << ' ' << p.partition.min_part_size
+       << ' ' << p.partition.max_cut_contrast << ' ' << p.max_keyframe_links << ' ' << p.pipeline;
+    uint32_t h = 2166136261U;
+    for (const char c : ss.str())
+    {
+        h ^= static_cast<uint8_t>(c);
+        h *= 16777619U;
+    }
+    return h;
+}
+
+void write_keyframe_places(
+    mrpt::maps::CSimpleMap& sm, const SimplemapPartition& partition, uint32_t paramsHash)
+{
+    MRPT_START
+    ASSERT_EQUAL_(partition.keyframe_count(), sm.size());
+    const auto nSubmaps = partition.submap_count();
+    ASSERT_(partition.submap_ids.empty() || partition.submap_ids.size() >= nSubmaps);
+    ASSERT_(partition.submap_flags.empty() || partition.submap_flags.size() >= nSubmaps);
+    for (size_t k = 0; k < sm.size(); k++)
+    {
+        auto& kf = sm.get(k);
+        if (!kf.sf)
+        {
+            kf.sf = std::make_shared<mrpt::obs::CSensoryFrame>();
+        }
+        const uint32_t s = partition.keyframe_submap[k];
+        KeyframePlace  place;
+        place.id          = partition.submap_ids.empty() ? s : partition.submap_ids[s];
+        place.flags       = partition.submap_flags.empty() ? 0U : partition.submap_flags[s];
+        place.params_hash = paramsHash;
+        auto sf           = std::make_shared<mrpt::obs::CSensoryFrame>(*kf.sf);
+        mp2p_icp::set_keyframe_metadata(*sf, KEYFRAME_PLACE_KEY, place.to_yaml());
+        kf.sf = sf;
+    }
+    MRPT_END
+}
+
+SimplemapPartition simplemap_partition_from_places(
+    const mrpt::maps::CSimpleMap& sm, const SimplemapPartitionParams& params,
+    SimplemapPartitionStats* stats)
+{
+    MRPT_START
+    const size_t                              N = sm.size();
+    std::vector<std::optional<KeyframePlace>> places(N);
+    std::map<uint32_t, uint32_t>              flagsOfId;  // sorted ids
+    for (size_t k = 0; k < N; k++)
+    {
+        const auto& sf = sm.get(k).sf;
+        if (sf)
+        {
+            places[k] = KeyframePlace::FromKeyframe(*sf);
+        }
+        if (places[k])
+        {
+            flagsOfId.emplace(places[k]->id, places[k]->flags);
+        }
+    }
+    ASSERTMSG_(
+        !flagsOfId.empty(),
+        "No keyframe of the simple-map has a place in its metadata (see `sm-cli partition`)");
+
+    SimplemapPartitionStats      st;
+    auto                         out = keyframeGraph(sm, params, st);
+    std::map<uint32_t, uint32_t> submapOfId;
+    for (const auto& [id, flags] : flagsOfId)
+    {
+        submapOfId[id] = static_cast<uint32_t>(out.submap_ids.size());
+        out.submap_ids.push_back(id);
+        out.submap_flags.push_back(flags);
+    }
+    out.keyframe_submap.assign(N, 0);
+    std::vector<bool> assigned(N, false);
+    for (size_t k = 0; k < N; k++)
+    {
+        if (places[k])
+        {
+            out.keyframe_submap[k] = submapOfId.at(places[k]->id);
+            assigned[k]            = true;
+        }
+    }
+    fillFromClosest(out.keyframe_submap, assigned);
+    out.node_submap.clear();
+    for (const auto kf : out.node_keyframe)
+    {
+        out.node_submap.push_back(out.keyframe_submap[kf]);
+    }
+    if (stats)
+    {
+        *stats = st;
     }
     return out;
     MRPT_END

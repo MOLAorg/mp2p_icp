@@ -23,8 +23,8 @@
 #include <mp2p_icp/update_velocity_buffer_from_obs.h>
 #endif
 
+#include <mp2p_icp/keyframe_metadata.h>
 #include <mrpt/containers/yaml.h>
-#include <mrpt/obs/CObservationComment.h>
 
 #include <iostream>
 
@@ -33,31 +33,17 @@
 bool mp2p_icp::update_velocity_buffer_from_obs(
     mola::imu::LocalVelocityBuffer& localVelocityBuffer, const mrpt::obs::CObservation::Ptr& obs)
 {
-    auto obsComment = std::dynamic_pointer_cast<mrpt::obs::CObservationComment>(obs);
-    if (!obsComment)
+    if (!obs)
+    {
+        return false;
+    }
+    const auto commentYaml = mp2p_icp::parse_keyframe_metadata(*obs);
+    if (!commentYaml || !commentYaml->has("local_velocity_buffer"))
     {
         return false;
     }
 
-    const auto commentYaml = [&]()
-    {
-        try
-        {
-            return mrpt::containers::yaml::FromText(obsComment->text);
-        }
-        catch (const std::exception& e)
-        {
-            std::cerr << "Error parsing YAML in comment: " << e.what() << std::endl;
-            return mrpt::containers::yaml();
-        }
-    }();
-
-    if (!commentYaml.isMap() || !commentYaml.has("local_velocity_buffer"))
-    {
-        return false;
-    }
-
-    const auto lvb = commentYaml["local_velocity_buffer"];
+    const auto lvb = (*commentYaml)["local_velocity_buffer"];
     if (!lvb.isMap())
     {
         std::cerr << "Error: 'local_velocity_buffer' field is not a map!" << std::endl;

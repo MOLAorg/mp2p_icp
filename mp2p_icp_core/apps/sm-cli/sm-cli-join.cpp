@@ -12,8 +12,13 @@
  SPDX-License-Identifier: BSD-3-Clause
 */
 
+#include <mp2p_icp/keyframe_metadata.h>
+#include <mp2p_icp_filters/simplemap_partition.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/maps/CSimpleMap.h>
+
+#include <algorithm>
+#include <iostream>
 
 #include "sm-cli.h"
 
@@ -34,15 +39,38 @@ int commandJoin()
     // Take second unlabeled argument:
     mrpt::maps::CSimpleMap outSM;
 
+    // Place ids (keyframe metadata) of each map follow those of the previous
+    // ones, so places of different maps stay apart:
+    uint64_t nextPlaceId = 0;
     for (size_t i = 1; i < lstCmds.size(); i++)
     {
-        const std::string      file = lstCmds.at(i);
-        mrpt::maps::CSimpleMap sm   = read_input_sm_from_cli(file);
+        const std::string      file   = lstCmds.at(i);
+        mrpt::maps::CSimpleMap sm     = read_input_sm_from_cli(file);
+        const uint64_t         offset = nextPlaceId;
 
         for (size_t k = 0; k < sm.size(); k++)
         {
-            const auto kf = sm.get(k);
+            auto       kf = sm.get(k);
+            const auto place =
+                kf.sf ? mp2p_icp_filters::KeyframePlace::FromKeyframe(*kf.sf) : std::nullopt;
+            if (place)
+            {
+                auto moved  = *place;
+                moved.id    = static_cast<uint32_t>(place->id + offset);
+                nextPlaceId = std::max<uint64_t>(nextPlaceId, uint64_t(moved.id) + 1);
+                if (offset > 0)
+                {
+                    auto sf = std::make_shared<mrpt::obs::CSensoryFrame>(*kf.sf);
+                    mp2p_icp::set_keyframe_metadata(
+                        *sf, mp2p_icp_filters::KEYFRAME_PLACE_KEY, moved.to_yaml());
+                    kf.sf = sf;
+                }
+            }
             outSM.insert(kf);
+        }
+        if (offset > 0 && nextPlaceId > offset)
+        {
+            std::cout << "Place ids of '" << file << "' moved by " << offset << "\n";
         }
     }
 
@@ -71,6 +99,10 @@ int printCommandsJoin(bool showErrorMsg)
         R"XXX(Usage:
 
     sm-cli join <filename_1> [<filename_2> ...] --output <MERGED.simplemap>
+
+Keyframes keep their metadata. The place ids stored in it (`sm-cli partition`)
+are renumbered: those of each map follow the largest one of the maps before
+it, so places of different maps never share an id.
 
 )XXX");
 

@@ -94,16 +94,15 @@ struct SimplemapPartition
     /// links (no points), that of the closest keyframe in the sequence.
     std::vector<uint32_t> keyframe_submap;
 
-    /// simplemap_fingerprint() of the map it was made from (0: unknown)
-    uint64_t map_fingerprint = 0;
-
     /// Bits of submap_flags
     enum SubmapFlag : uint32_t
     {
         /// The cut found no clear boundary inside it (GraphPartInfo::unclear):
-        /// it may hold several places, e.g. a path in the open
+        /// it may hold several places, e.g. a path in the open. Stored in the
+        /// keyframe metadata as the flag `unpartitioned`.
         SUBMAP_UNCLEAR = 1,
-        /// Not observed for a while when the partition was made (live partitions)
+        /// Not observed for a while when the partition was made (live
+        /// partitions). Stored as the flag `closed`.
         SUBMAP_CLOSED = 2
     };
 
@@ -119,9 +118,6 @@ struct SimplemapPartition
 
     /// Keyframes of each submap, in increasing order
     [[nodiscard]] std::vector<std::vector<size_t>> submap_keyframes() const;
-
-    void                                    save_to_file(const std::string& file) const;
-    [[nodiscard]] static SimplemapPartition load_from_file(const std::string& file);
 };
 
 /// Statistics of partition_simplemap()
@@ -141,18 +137,6 @@ struct SimplemapPartitionStats
  *  `voxel` [m] (the first one).
  */
 [[nodiscard]] mrpt::containers::yaml decimated_keyframes_pipeline(double voxel);
-
-/** A hash of the number of keyframes and the timestamp of each one, to tell
- *  whether a partition belongs to a map: it does not change when poses do. */
-[[nodiscard]] uint64_t simplemap_fingerprint(const mrpt::maps::CSimpleMap& sm);
-
-/** The same hash as simplemap_fingerprint(), from the keyframe stamps: the
- *  first non-zero observation timestamp of each keyframe (zero if none). */
-[[nodiscard]] uint64_t keyframe_stamps_fingerprint(
-    const std::vector<mrpt::Clock::time_point>& firstObservationStamps);
-
-/// The stamp simplemap_fingerprint() takes from a keyframe (zero if none)
-[[nodiscard]] mrpt::Clock::time_point fingerprint_stamp(const mrpt::obs::CSensoryFrame& sf);
 
 /** Whether a keyframe at `pose` becomes a graph node, given the pose of the
  *  previous node (SimplemapPartitionParams::sample_distance, sample_angle_deg).
@@ -179,6 +163,58 @@ struct SimplemapPartitionStats
  *  nodes. Keyframe poses are used as they are: no registration.
  */
 [[nodiscard]] SimplemapPartition partition_simplemap(
+    const mrpt::maps::CSimpleMap& sm, const SimplemapPartitionParams& params = {},
+    SimplemapPartitionStats* stats = nullptr);
+
+/// Keyframe metadata key (keyframe_metadata.h) of the place of a keyframe
+constexpr const char* KEYFRAME_PLACE_KEY = "place";
+
+/** The place of one keyframe, as stored in its metadata under
+ *  KEYFRAME_PLACE_KEY: `{id: 3, flags: [unpartitioned, closed], params_hash:
+ *  123}`, without `flags` if there are none. */
+struct KeyframePlace
+{
+    /// Place id: unique within the map, not necessarily consecutive
+    uint32_t id = 0;
+    /// SimplemapPartition::SubmapFlag bits
+    uint32_t flags = 0;
+    /// partition_params_hash() of the partition that made it (0: unknown)
+    uint32_t params_hash = 0;
+
+    [[nodiscard]] mrpt::containers::yaml to_yaml() const;
+
+    /** From keyframe metadata (its KEYFRAME_PLACE_KEY entry): std::nullopt if
+     *  it has none or it is malformed. Unknown flags are ignored. */
+    [[nodiscard]] static std::optional<KeyframePlace> FromMetadata(
+        const mrpt::containers::yaml& metadata);
+
+    /// The place stored in the metadata of a keyframe, if any
+    [[nodiscard]] static std::optional<KeyframePlace> FromKeyframe(
+        const mrpt::obs::CSensoryFrame& sf);
+};
+
+/** A short hash of the parameters of a partition (all those that change its
+ *  result), stored with each keyframe place to tell partitions apart. */
+[[nodiscard]] uint32_t partition_params_hash(const SimplemapPartitionParams& params);
+
+/** Writes the place of each keyframe of `sm` into its metadata, from a
+ *  partition made for it: the id of its submap (submap_ids, or the submap
+ *  index if empty), the submap flags and `paramsHash`. Other metadata entries
+ *  are kept. Keyframes get copies of their sensory frames, so other maps that
+ *  share them are not changed.
+ */
+void write_keyframe_places(
+    mrpt::maps::CSimpleMap& sm, const SimplemapPartition& partition, uint32_t paramsHash);
+
+/** The partition stored in the keyframe metadata of `sm` (write_keyframe_places()):
+ *  the graph is built again, as partition_simplemap() does with `params`, but
+ *  the submaps are the stored places, not a new cut. Submaps follow increasing
+ *  place ids (in submap_ids); submap_flags holds the flags of each one. Keyframes
+ *  without a place take that of the closest one in the sequence with one.
+ *
+ *  \exception std::exception If no keyframe has a place.
+ */
+[[nodiscard]] SimplemapPartition simplemap_partition_from_places(
     const mrpt::maps::CSimpleMap& sm, const SimplemapPartitionParams& params = {},
     SimplemapPartitionStats* stats = nullptr);
 
@@ -249,3 +285,7 @@ struct UpFieldParams
 /** Feature macro: simple-map partitions (partition_simplemap()), the up field
  *  (keyframe_ups_from_submaps()) and leveling by place (level_by_place.h) */
 #define MP2P_ICP_HAS_SIMPLEMAP_PARTITION 1
+
+/** Feature macro: partitions stored as keyframe places in the keyframe
+ *  metadata (KeyframePlace, write_keyframe_places()) */
+#define MP2P_ICP_HAS_KEYFRAME_PLACES 1

@@ -16,6 +16,7 @@
  * @brief  Unit tests for simple-map partitions and leveling by place
  */
 
+#include <mp2p_icp/keyframe_metadata.h>
 #include <mp2p_icp_filters/estimate_up_from_normals.h>
 #include <mp2p_icp_filters/level_by_place.h>
 #include <mp2p_icp_filters/simplemap_partition.h>
@@ -33,7 +34,6 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <iostream>
 #include <set>
 
@@ -170,55 +170,83 @@ void test_partition_two_rooms(bool oriented)
         ASSERT_EQUAL_(part.keyframe_submap[k], inB ? 1U : 0U);
     }
 
-    // File round trip:
-    const auto file = mrpt::system::getTempFileName() + ".yaml";
-    part.save_to_file(file);
-    const auto back = SimplemapPartition::load_from_file(file);
-    ASSERT_(back.keyframe_submap == part.keyframe_submap);
-    ASSERT_(back.node_keyframe == part.node_keyframe);
-    ASSERT_(back.node_submap == part.node_submap);
-    ASSERT_(back.node_voxels == part.node_voxels);
-    ASSERT_EQUAL_(back.node_edges.size(), part.node_edges.size());
-    ASSERT_EQUAL_(back.map_fingerprint, part.map_fingerprint);
-    ASSERT_EQUAL_(back.map_fingerprint, simplemap_fingerprint(sm));
-    for (size_t e = 0; e < back.node_edges.size(); e++)
+    // Places stored in the keyframes, and the partition read back from them:
     {
-        ASSERT_EQUAL_(back.node_edges[e].i, part.node_edges[e].i);
-        ASSERT_EQUAL_(back.node_edges[e].j, part.node_edges[e].j);
-        ASSERT_NEAR_(back.node_edges[e].w, part.node_edges[e].w, 1e-5);
-    }
-    ASSERT_EQUAL_(back.keyframe_links.size(), part.keyframe_links.size());
-    for (size_t k = 0; k < back.keyframe_links.size(); k++)
-    {
-        ASSERT_EQUAL_(back.keyframe_links[k].size(), part.keyframe_links[k].size());
-        for (size_t l = 0; l < back.keyframe_links[k].size(); l++)
+        auto       withPlaces = sm;
+        const auto hash       = partition_params_hash(p);
+        write_keyframe_places(withPlaces, part, hash);
+        // The input map is not changed:
+        ASSERT_(!KeyframePlace::FromKeyframe(*sm.get(0).sf));
+        for (size_t k = 0; k < withPlaces.size(); k++)
         {
-            ASSERT_EQUAL_(back.keyframe_links[k][l].first, part.keyframe_links[k][l].first);
-            ASSERT_NEAR_(back.keyframe_links[k][l].second, part.keyframe_links[k][l].second, 1e-5);
+            const auto place = KeyframePlace::FromKeyframe(*withPlaces.get(k).sf);
+            ASSERT_(place);
+            ASSERT_EQUAL_(place->id, part.keyframe_submap[k]);
+            ASSERT_EQUAL_(place->flags, 0U);
+            ASSERT_EQUAL_(place->params_hash, hash);
         }
-    }
-    ASSERT_(back.submap_ids.empty() && back.submap_flags.empty());
-    mrpt::system::deleteFile(file);
+        const auto back = simplemap_partition_from_places(withPlaces, p);
+        ASSERT_(back.keyframe_submap == part.keyframe_submap);
+        ASSERT_(back.node_keyframe == part.node_keyframe);
+        ASSERT_(back.node_submap == part.node_submap);
+        ASSERT_(back.node_voxels == part.node_voxels);
+        ASSERT_EQUAL_(back.node_edges.size(), part.node_edges.size());
+        for (size_t e = 0; e < back.node_edges.size(); e++)
+        {
+            ASSERT_EQUAL_(back.node_edges[e].i, part.node_edges[e].i);
+            ASSERT_EQUAL_(back.node_edges[e].j, part.node_edges[e].j);
+            ASSERT_EQUAL_(back.node_edges[e].w, part.node_edges[e].w);
+        }
+        ASSERT_(back.keyframe_links == part.keyframe_links);
+        ASSERT_((back.submap_ids == std::vector<uint32_t>{0, 1}));
+        ASSERT_((back.submap_flags == std::vector<uint32_t>{0, 0}));
 
-    // With stable ids and flags (as a live partition writes them):
-    auto withIds         = part;
-    withIds.submap_ids   = {7, 3};
-    withIds.submap_flags = {SimplemapPartition::SUBMAP_CLOSED, SimplemapPartition::SUBMAP_UNCLEAR};
-    withIds.save_to_file(file);
-    const auto backIds = SimplemapPartition::load_from_file(file);
-    ASSERT_(backIds.submap_ids == withIds.submap_ids);
-    ASSERT_(backIds.submap_flags == withIds.submap_flags);
-    mrpt::system::deleteFile(file);
+        // Stable ids and flags (as a live partition writes them), sparse ids,
+        // and keyframes without a place:
+        auto withIds         = part;
+        withIds.submap_ids   = {7, 3};
+        withIds.submap_flags = {
+            SimplemapPartition::SUBMAP_CLOSED,
+            SimplemapPartition::SUBMAP_UNCLEAR | SimplemapPartition::SUBMAP_CLOSED};
+        write_keyframe_places(withPlaces, withIds, 0);
+        const auto y = mp2p_icp::get_keyframe_metadata(*withPlaces.get(0).sf);
+        ASSERT_(y && (*y)["place"]["flags"].isSequence());
+        ASSERT_EQUAL_((*y)["place"]["flags"].asSequence().size(), 1UL);
+        const auto first = KeyframePlace::FromKeyframe(*withPlaces.get(0).sf);
+        ASSERT_(first && first->id == 7 && first->flags == SimplemapPartition::SUBMAP_CLOSED);
+        // A keyframe of the second submap loses its place: it takes that of its
+        // neighbor in the sequence.
+        {
+            auto& kf = withPlaces.get(20);
+            auto  sf = std::make_shared<mrpt::obs::CSensoryFrame>(*kf.sf);
+            mp2p_icp::set_keyframe_metadata(*sf, KEYFRAME_PLACE_KEY, mrpt::containers::yaml());
+            kf.sf = sf;
+        }
+        const auto backIds = simplemap_partition_from_places(withPlaces, p);
+        // Submaps in increasing id order:
+        ASSERT_((backIds.submap_ids == std::vector<uint32_t>{3, 7}));
+        ASSERT_(
+            (backIds.submap_flags ==
+             std::vector<uint32_t>{
+                 SimplemapPartition::SUBMAP_UNCLEAR | SimplemapPartition::SUBMAP_CLOSED,
+                 SimplemapPartition::SUBMAP_CLOSED}));
+        for (size_t k = 0; k < sm.size(); k++)
+        {
+            ASSERT_EQUAL_(backIds.keyframe_submap[k], 1U - part.keyframe_submap[k]);
+        }
 
-    // Explicitly empty optional lists are the same as none:
-    part.save_to_file(file);
-    {
-        std::ofstream f(file, std::ios::app);
-        f << "submap_ids: []\nsubmap_flags: []\n";
+        // Without any place:
+        bool thrown = false;
+        try
+        {
+            (void)simplemap_partition_from_places(sm, p);
+        }
+        catch (const std::exception&)
+        {
+            thrown = true;
+        }
+        ASSERT_(thrown);
     }
-    const auto backEmpty = SimplemapPartition::load_from_file(file);
-    ASSERT_(backEmpty.submap_ids.empty() && backEmpty.submap_flags.empty());
-    mrpt::system::deleteFile(file);
 
     // The public signature and node rule are the ones partition_simplemap() uses:
     {
@@ -246,12 +274,6 @@ void test_partition_two_rooms(bool oriented)
             ASSERT_EQUAL_(g.edges()[e].j, part.node_edges[e].j);
             ASSERT_EQUAL_(g.edges()[e].w, part.node_edges[e].w);
         }
-        std::vector<mrpt::Clock::time_point> stamps;
-        for (const auto& [pose, sf, twist] : sm)
-        {
-            stamps.push_back(fingerprint_stamp(*sf));
-        }
-        ASSERT_EQUAL_(keyframe_stamps_fingerprint(stamps), simplemap_fingerprint(sm));
     }
 
     // Same result with a single thread:

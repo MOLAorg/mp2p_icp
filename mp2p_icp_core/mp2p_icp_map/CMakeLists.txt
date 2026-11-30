@@ -14,6 +14,7 @@ set(LIB_SRCS
   src/point_with_cov_pair_t.cpp
   src/pointcloud_field_utils.cpp
   src/pointcloud_sanity_check.cpp
+  src/keyframe_metadata.cpp
   src/update_velocity_buffer_from_obs.cpp
   #
   src/register.cpp # This must be last
@@ -36,6 +37,7 @@ set(LIB_PUBLIC_HDRS
   include/mp2p_icp/pointcloud_field_utils.h
   include/mp2p_icp/pointcloud_sanity_check.h
   include/mp2p_icp/render_params.h
+  include/mp2p_icp/keyframe_metadata.h
   include/mp2p_icp/update_velocity_buffer_from_obs.h
 )
 

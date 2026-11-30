@@ -941,25 +941,39 @@ void printSubmapTies(
     }
 }
 
-// --by-submap: a correction per submap of a partition (`sm-cli partition`),
-// blended where submaps overlap, with positions solved on the graph of
-// consecutive keyframes and links between keyframes of the same place.
+// --by-submap: a correction per place stored in the keyframes (`sm-cli
+// partition`), blended where places overlap, with positions solved on the
+// graph of consecutive keyframes and links between keyframes of the same place.
 int levelBySubmap(
     mrpt::maps::CSimpleMap& sm, const mrpt::containers::yaml& pipeline, bool estimateOnly,
     std::optional<TumPath> inputTum)
 {
-    const auto part = mp2p_icp_filters::SimplemapPartition::load_from_file(cli->arg_by_submap);
-    ASSERTMSG_(
-        part.keyframe_count() == sm.size(),
-        mrpt::format(
-            "--by-submap: the partition has %zu keyframes, the simple-map %zu: it was made for "
-            "another map",
-            part.keyframe_count(), sm.size()));
-    ASSERTMSG_(
-        part.map_fingerprint == 0 ||
-            part.map_fingerprint == mp2p_icp_filters::simplemap_fingerprint(sm),
-        "--by-submap: the keyframe timestamps of the partition and the simple-map differ: it was "
-        "made for another map");
+    // The places come from the keyframe metadata; their graph is built again:
+    const auto                                params = partitionParamsFromCli();
+    mp2p_icp_filters::SimplemapPartitionStats graphStats;
+    const auto part = mp2p_icp_filters::simplemap_partition_from_places(sm, params, &graphStats);
+    {
+        size_t     withPlace   = 0;
+        size_t     otherParams = 0;
+        const auto hash        = mp2p_icp_filters::partition_params_hash(params);
+        for (const auto& kf : sm)
+        {
+            const auto place =
+                kf.sf ? mp2p_icp_filters::KeyframePlace::FromKeyframe(*kf.sf) : std::nullopt;
+            withPlace += place ? 1 : 0;
+            otherParams += (place && place->params_hash != 0 && place->params_hash != hash) ? 1 : 0;
+        }
+        std::cout << mrpt::format(
+            "Places: %zu, from %zu of %zu keyframes; graph built in %.2f s\n", part.submap_count(),
+            withPlace, sm.size(), graphStats.nodes_seconds + graphStats.keyframes_seconds);
+        if (otherParams > 0)
+        {
+            std::cout << mrpt::format(
+                "Note: %zu keyframes were partitioned with other partition options than these: "
+                "the links between places are rebuilt with these.\n",
+                otherParams);
+        }
+    }
 
     const auto times = keyframeTimes(sm);
     if (inputTum)
@@ -1296,7 +1310,6 @@ int commandLevelWalls()
         const std::vector<std::pair<std::string, const char*>> inputs = {
             {inFile, "the input simple-map"},
             {cli->arg_input_tum, "--input-tum"},
-            {cli->arg_by_submap, "--by-submap"},
             {cli->arg_pipeline, "--pipeline"}};
         const std::vector<std::pair<std::string, const char*>> outputs = {
             {outMap, "the output simple-map"},
@@ -1347,17 +1360,17 @@ int commandLevelWalls()
         pipeline = mp2p_icp_filters::decimated_keyframes_pipeline(cli->arg_voxel);
     }
 
-    if ((cli->arg_piecewise > 0 || !cli->arg_by_submap.empty()) && cli->arg_windows > 0)
+    if ((cli->arg_piecewise > 0 || cli->arg_by_submap) && cli->arg_windows > 0)
     {
         std::cout << "Warning: --windows is ignored with --piecewise and --by-submap.\n";
     }
     if (!cli->arg_windows_out.empty() && cli->arg_piecewise <= 0 && cli->arg_windows == 0 &&
-        cli->arg_by_submap.empty())
+        !cli->arg_by_submap)
     {
         std::cout << "Warning: --windows-out needs --windows, --piecewise or --by-submap: nothing "
                      "will be written to it.\n";
     }
-    if (!cli->arg_by_submap.empty())
+    if (cli->arg_by_submap)
     {
         ASSERTMSG_(cli->arg_piecewise <= 0, "--by-submap and --piecewise are mutually exclusive");
         return levelBySubmap(sm, pipeline, estimateOnly, std::move(inputTum));
@@ -1494,7 +1507,7 @@ int printCommandsLevelWalls(bool showErrorMsg)
         [--estimate-only]                   # print the rotation, do not write output
         [--windows N]                       # also estimate on N equal time windows
         [--piecewise SECONDS]               # level each time window on its own
-        [--by-submap <partition.yaml>]      # level each submap (sm-cli partition) on its own
+        [--by-submap]                       # level each place (sm-cli partition) on its own
         [--max-link-length 5.0]             # --by-submap: longest same-place link [m]
         [--link-weight 10]                  # --by-submap: weight of same-place links
         [--up-step-sigma-deg 0.3]           # --by-submap: stiffness of the up field
@@ -1518,9 +1531,11 @@ This removes a vertical that drifts during the run, which one rotation cannot.
 Windows without a reliable sigma of up, or with one above --max-window-sigma-deg,
 are skipped and interpolated over, and a short last window joins the previous one.
 
-With --by-submap, the vertical is estimated on each submap of a partition made
-by `sm-cli partition`: keyframes that observe the same place, whenever they were
-visited. The up of each keyframe comes from a smooth field over the graph of
+With --by-submap, the vertical is estimated on each place stored in the
+keyframe metadata by `sm-cli partition` (or by a live partition during the
+run): keyframes that observe the same place, whenever they were visited. The
+graph of shared content between keyframes is built again with the partition
+options (--sample-distance...), so give the same ones. The up of each keyframe comes from a smooth field over the graph of
 shared content: the submap estimates, weighted by their covariances, against
 a prior that keyframes seeing the same content have similar ups
 (--up-step-sigma-deg), since a surface seen with two different corrections is
