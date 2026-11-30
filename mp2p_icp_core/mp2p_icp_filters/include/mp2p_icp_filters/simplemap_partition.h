@@ -26,6 +26,9 @@
 #include <mrpt/maps/CSimpleMap.h>
 #include <mrpt/math/CMatrixFixed.h>
 #include <mrpt/math/TPoint3D.h>
+#include <mrpt/math/TTwist3D.h>
+#include <mrpt/obs/CSensoryFrame.h>
+#include <mrpt/poses/CPose3D.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -94,6 +97,23 @@ struct SimplemapPartition
     /// simplemap_fingerprint() of the map it was made from (0: unknown)
     uint64_t map_fingerprint = 0;
 
+    /// Bits of submap_flags
+    enum SubmapFlag : uint32_t
+    {
+        /// The cut found no clear boundary inside it (GraphPartInfo::unclear):
+        /// it may hold several places, e.g. a path in the open
+        SUBMAP_UNCLEAR = 1,
+        /// Not observed for a while when the partition was made (live partitions)
+        SUBMAP_CLOSED = 2
+    };
+
+    /// Optional (empty, or one per submap): a stable id of each submap, e.g.
+    /// the place id of a live partition, kept as the map grows
+    std::vector<uint32_t> submap_ids;
+
+    /// Optional (empty, or one per submap): SubmapFlag bits
+    std::vector<uint32_t> submap_flags;
+
     [[nodiscard]] std::size_t keyframe_count() const { return keyframe_submap.size(); }
     [[nodiscard]] std::size_t submap_count() const;
 
@@ -125,6 +145,32 @@ struct SimplemapPartitionStats
 /** A hash of the number of keyframes and the timestamp of each one, to tell
  *  whether a partition belongs to a map: it does not change when poses do. */
 [[nodiscard]] uint64_t simplemap_fingerprint(const mrpt::maps::CSimpleMap& sm);
+
+/** The same hash as simplemap_fingerprint(), from the keyframe stamps: the
+ *  first non-zero observation timestamp of each keyframe (zero if none). */
+[[nodiscard]] uint64_t keyframe_stamps_fingerprint(
+    const std::vector<mrpt::Clock::time_point>& firstObservationStamps);
+
+/// The stamp simplemap_fingerprint() takes from a keyframe (zero if none)
+[[nodiscard]] mrpt::Clock::time_point fingerprint_stamp(const mrpt::obs::CSensoryFrame& sf);
+
+/** Whether a keyframe at `pose` becomes a graph node, given the pose of the
+ *  previous node (SimplemapPartitionParams::sample_distance, sample_angle_deg).
+ *  The first keyframe is always one. */
+[[nodiscard]] bool keyframe_is_node(
+    const mrpt::poses::CPose3D& previousNode, const mrpt::poses::CPose3D& pose,
+    const SimplemapPartitionParams& params);
+
+/** The signature of one keyframe (keyframe_signature()) from its observations
+ *  and robot pose in the map frame, as partition_simplemap() computes it: the
+ *  points from `pipeline` (sm2mm), the origin at the mean of its range sensors
+ *  (sensorPose), or at the robot if they all have an identity sensorPose (e.g.
+ *  a de-skewed copy in the vehicle frame). The pipeline may load and unload
+ *  the observations: pass copies if other threads use them. */
+[[nodiscard]] KeyframeSignature keyframe_signature_from_observations(
+    const mrpt::obs::CSensoryFrame& observations, const mrpt::poses::CPose3D& robotPose,
+    const mrpt::containers::yaml& pipeline, const KeyframeSignatureParams& params,
+    const std::optional<mrpt::math::TTwist3D>& twist = std::nullopt);
 
 /** Splits the keyframes of `sm` into submaps of shared content: samples nodes
  *  (SimplemapPartitionParams::sample_distance, sample_angle_deg), builds their

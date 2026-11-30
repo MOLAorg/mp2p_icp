@@ -128,13 +128,14 @@ int commandPartition()
     }
 
     mp2p_icp_filters::SimplemapPartitionParams p;
-    p.sample_distance         = cli->arg_sample_distance;
-    p.sample_angle_deg        = cli->arg_sample_angle_deg;
-    p.decimation_voxel        = cli->arg_overlap_decimation;
-    p.signature.voxel_size    = cli->arg_overlap_voxel;
-    p.signature.max_range     = cli->arg_overlap_max_range;
-    p.partition.max_ncut      = cli->arg_max_ncut;
-    p.partition.min_part_size = cli->arg_min_submap_nodes;
+    p.sample_distance            = cli->arg_sample_distance;
+    p.sample_angle_deg           = cli->arg_sample_angle_deg;
+    p.decimation_voxel           = cli->arg_overlap_decimation;
+    p.signature.voxel_size       = cli->arg_overlap_voxel;
+    p.signature.max_range        = cli->arg_overlap_max_range;
+    p.partition.max_ncut         = cli->arg_max_ncut;
+    p.partition.max_cut_contrast = cli->arg_max_cut_contrast;
+    p.partition.min_part_size    = cli->arg_min_submap_nodes;
     if (!cli->arg_pipeline.empty())
     {
         ASSERT_FILE_EXISTS_(cli->arg_pipeline);
@@ -168,9 +169,13 @@ int commandPartition()
         {
             visits += (i == 0 || g[i] != g[i - 1] + 1) ? 1 : 0;
         }
+        const bool unclear =
+            s < part.submap_flags.size() &&
+            (part.submap_flags[s] & mp2p_icp_filters::SimplemapPartition::SUBMAP_UNCLEAR);
         std::cout << mrpt::format(
-            "Submap %zu: %zu keyframes in %zu visits, first %zu, last %zu\n", s, g.size(), visits,
-            g.empty() ? 0UL : g.front(), g.empty() ? 0UL : g.back());
+            "Submap %zu: %zu keyframes in %zu visits, first %zu, last %zu%s\n", s, g.size(), visits,
+            g.empty() ? 0UL : g.front(), g.empty() ? 0UL : g.back(),
+            unclear ? " (unclear: no clear boundary inside)" : "");
     }
 
     part.save_to_file(outFile);
@@ -208,6 +213,7 @@ int printCommandsPartition(bool showErrorMsg)
         [--overlap-max-range 0]             # ignore points farther than this [m] (0: all)
         [--overlap-decimation 0.1]          # decimation of each keyframe first [m]
         [--max-ncut 0.2]                    # split only below this normalized cut
+        [--max-cut-contrast 0]              # split only at clear cuts (0: no test)
         [--min-submap-nodes 5]              # fewest nodes on each side of a split
         [--output-colored-map <out.mm>]     # points with a 'submap' field
 
@@ -218,6 +224,10 @@ sensor (sensorPose; see the docs) and with whether they are above
 or below it, and two nodes are as similar as the voxels they share (Jaccard). The
 graph is split by recursive normalized cuts. Every keyframe joins the submap
 of its most similar node. Poses are used as they are: no registration.
+
+With --max-cut-contrast, a split must also be clear: its cut at most that
+fraction of the typical cut inside each side. A walk in the open has low cuts
+anywhere but no clear one; such submaps are kept whole and flagged as unclear.
 
 The output is read by `sm-cli level-walls --by-submap`.
 

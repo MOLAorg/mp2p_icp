@@ -142,6 +142,19 @@ KeyframeSignature keyframe_signature(
     MRPT_END
 }
 
+mrpt::math::TPoint3D signature_voxel_center(uint64_t key, double voxelSize)
+{
+    constexpr uint64_t mask = (uint64_t(1) << IDX_BITS) - 1;
+    const auto         idx  = [&](int shift)
+    { return static_cast<int64_t>((key >> shift) & mask) - IDX_HALF; };
+    const auto ix = idx(2 * IDX_BITS + BUCKET_BITS);
+    const auto iy = idx(IDX_BITS + BUCKET_BITS);
+    const auto iz = idx(BUCKET_BITS);
+    return {
+        (static_cast<double>(ix) + 0.5) * voxelSize, (static_cast<double>(iy) + 0.5) * voxelSize,
+        (static_cast<double>(iz) + 0.5) * voxelSize};
+}
+
 double signature_similarity(const KeyframeSignature& a, const KeyframeSignature& b)
 {
     size_t shared = 0;
@@ -223,7 +236,84 @@ uint32_t KeyframeOverlapGraph::add_node(const KeyframeSignature& sig)
     {
         index_[key].push_back(id);
     }
+    if (params_.keep_signatures)
+    {
+        signatures_.push_back(sig);
+    }
     return id;
+}
+
+void KeyframeOverlapGraph::update_nodes(
+    const std::vector<std::pair<uint32_t, KeyframeSignature>>& updates)
+{
+    ASSERTMSG_(
+        params_.keep_signatures,
+        "KeyframeOverlapGraph::update_nodes() needs Parameters::keep_signatures");
+    const size_t      n = sizes_.size();
+    std::vector<bool> updated(n, false);
+    for (const auto& [node, sig] : updates)
+    {
+        ASSERTMSG_(node < n, "KeyframeOverlapGraph::update_nodes(): unknown node");
+        ASSERTMSG_(!updated[node], "KeyframeOverlapGraph::update_nodes(): repeated node");
+        ASSERTMSG_(
+            std::is_sorted(sig.begin(), sig.end()) &&
+                std::adjacent_find(sig.begin(), sig.end()) == sig.end(),
+            "KeyframeOverlapGraph::update_nodes(): the signature must be sorted and unique");
+        updated[node] = true;
+    }
+    if (updates.empty())
+    {
+        return;
+    }
+
+    // Out of the index, and their edges dropped:
+    for (const auto& [node, sig] : updates)
+    {
+        for (const uint64_t key : signatures_[node])
+        {
+            const auto it = index_.find(key);
+            ASSERT_(it != index_.end());
+            auto& list = it->second;
+            list.erase(std::find(list.begin(), list.end(), node));
+            if (list.empty())
+            {
+                index_.erase(it);
+            }
+        }
+    }
+    edges_.erase(
+        std::remove_if(
+            edges_.begin(), edges_.end(),
+            [&](const WeightedEdge& e) { return updated[e.i] || updated[e.j]; }),
+        edges_.end());
+
+    // Back in, one at a time: each one meets the others already back
+    for (const auto& [node, sig] : updates)
+    {
+        for (const auto& [other, sim] : query(sig))
+        {
+            edges_.push_back({std::min(node, other), std::max(node, other), sim});
+        }
+        sizes_[node]      = sig.size();
+        signatures_[node] = sig;
+        for (const uint64_t key : sig)
+        {
+            index_[key].push_back(node);
+        }
+    }
+    std::sort(
+        edges_.begin(), edges_.end(),
+        [](const WeightedEdge& a, const WeightedEdge& b)
+        { return a.j < b.j || (a.j == b.j && a.i < b.i); });
+}
+
+const KeyframeSignature& KeyframeOverlapGraph::node_signature(uint32_t node) const
+{
+    ASSERTMSG_(
+        params_.keep_signatures,
+        "KeyframeOverlapGraph::node_signature() needs Parameters::keep_signatures");
+    ASSERT_LT_(node, signatures_.size());
+    return signatures_[node];
 }
 
 }  // namespace mp2p_icp_filters

@@ -92,33 +92,35 @@ mrpt::maps::CSimplePointsMap mergedPoints(const mp2p_icp::metric_map_t& mm)
     return pts;
 }
 
+// The points of one keyframe through the sm2mm pipeline
 mrpt::maps::CSimplePointsMap pointsOf(
-    const mrpt::maps::CSimpleMap& sm, const mrpt::containers::yaml& pipeline, size_t k)
+    const mrpt::obs::CSensoryFrame::Ptr& sf, const mrpt::poses::CPose3D& robotPose,
+    const mrpt::containers::yaml& pipeline, const std::optional<mrpt::math::TTwist3D>& twist)
 {
+    mrpt::maps::CSimpleMap sm;
+    sm.insert(mrpt::poses::CPose3DPDFGaussian::Create(robotPose), sf, twist);
     sm2mm_options_t opts;
     opts.showProgressBar = false;
     opts.verbosity       = mrpt::system::LVL_WARN;
-    opts.start_index     = k;
-    opts.end_index       = k;
     mp2p_icp::metric_map_t mm;
     simplemap_to_metricmap(sm, mm, pipeline, opts);
     return mergedPoints(mm);
 }
 
-// Signature of keyframe k, with the sensor as the origin of its points. The
+// Signature of a keyframe, with the sensor as the origin of its points. The
 // whole keyframe is converted at once, as the pipeline expects. A cloud stored
 // with an identity sensorPose is in the vehicle frame (e.g. a de-skewed copy of
 // a scan) and tells nothing about where the sensor is: the origin is the mean
 // of the range sensors with an offset, or the vehicle frame if there are none.
 KeyframeSignature signatureOf(
-    const mrpt::maps::CSimpleMap& sm, const mrpt::containers::yaml& pipeline, size_t k,
-    const KeyframeSignatureParams& params)
+    const mrpt::obs::CSensoryFrame::Ptr& sf, const mrpt::poses::CPose3D& robot,
+    const mrpt::containers::yaml& pipeline, const KeyframeSignatureParams& params,
+    const std::optional<mrpt::math::TTwist3D>& twist)
 {
-    const auto&          kf    = sm.get(k);
-    const auto           robot = kf.pose->getMeanVal();
+    ASSERT_(sf);
     mrpt::math::TPoint3D sensorSum(0, 0, 0);
     size_t               sensorCount = 0;
-    for (const auto& obs : *kf.sf)
+    for (const auto& obs : *sf)
     {
         if (obs && isRangeObservation(*obs))
         {
@@ -131,7 +133,16 @@ KeyframeSignature signatureOf(
         }
     }
     const auto origin = sensorCount == 0 ? robot.translation() : sensorSum * (1.0 / sensorCount);
-    return keyframe_signature(pointsOf(sm, pipeline, k), origin, params);
+    return keyframe_signature(pointsOf(sf, robot, pipeline, twist), origin, params);
+}
+
+KeyframeSignature signatureOf(
+    const mrpt::maps::CSimpleMap& sm, const mrpt::containers::yaml& pipeline, size_t k,
+    const KeyframeSignatureParams& params)
+{
+    const auto& [pose, sf, twist] = sm.get(k);
+    ASSERT_(pose);
+    return signatureOf(sf, pose->getMeanVal(), pipeline, params, twist);
 }
 
 double rotationAngle(const mrpt::poses::CPose3D& a, const mrpt::poses::CPose3D& b)
@@ -210,7 +221,19 @@ filters:
         voxel));
 }
 
-uint64_t simplemap_fingerprint(const mrpt::maps::CSimpleMap& sm)
+mrpt::Clock::time_point fingerprint_stamp(const mrpt::obs::CSensoryFrame& sf)
+{
+    for (const auto& obs : sf)
+    {
+        if (obs && obs->timestamp != mrpt::Clock::time_point())
+        {
+            return obs->timestamp;
+        }
+    }
+    return {};
+}
+
+uint64_t keyframe_stamps_fingerprint(const std::vector<mrpt::Clock::time_point>& stamps)
 {
     // FNV-1a over the keyframe count and the first stamp of each keyframe
     uint64_t   h   = 1469598103934665603ULL;
@@ -222,24 +245,43 @@ uint64_t simplemap_fingerprint(const mrpt::maps::CSimpleMap& sm)
             h *= 1099511628211ULL;
         }
     };
-    mix(sm.size());
-    for (const auto& [pose, sf, twist] : sm)
+    mix(stamps.size());
+    for (const auto& t : stamps)
     {
-        int64_t ticks = 0;
-        if (sf)
-        {
-            for (const auto& obs : *sf)
-            {
-                if (obs && obs->timestamp != mrpt::Clock::time_point())
-                {
-                    ticks = obs->timestamp.time_since_epoch().count();
-                    break;
-                }
-            }
-        }
-        mix(static_cast<uint64_t>(ticks));
+        mix(static_cast<uint64_t>(t.time_since_epoch().count()));
     }
     return h;
+}
+
+uint64_t simplemap_fingerprint(const mrpt::maps::CSimpleMap& sm)
+{
+    std::vector<mrpt::Clock::time_point> stamps;
+    stamps.reserve(sm.size());
+    for (const auto& [pose, sf, twist] : sm)
+    {
+        stamps.push_back(sf ? fingerprint_stamp(*sf) : mrpt::Clock::time_point());
+    }
+    return keyframe_stamps_fingerprint(stamps);
+}
+
+bool keyframe_is_node(
+    const mrpt::poses::CPose3D& previousNode, const mrpt::poses::CPose3D& pose,
+    const SimplemapPartitionParams& params)
+{
+    return (pose.translation() - previousNode.translation()).norm() >= params.sample_distance ||
+           rotationAngle(previousNode, pose) >= mrpt::DEG2RAD(params.sample_angle_deg);
+}
+
+KeyframeSignature keyframe_signature_from_observations(
+    const mrpt::obs::CSensoryFrame& observations, const mrpt::poses::CPose3D& robotPose,
+    const mrpt::containers::yaml& pipeline, const KeyframeSignatureParams& params,
+    const std::optional<mrpt::math::TTwist3D>& twist)
+{
+    MRPT_START
+    return signatureOf(
+        std::make_shared<mrpt::obs::CSensoryFrame>(observations), robotPose, pipeline, params,
+        twist);
+    MRPT_END
 }
 
 std::size_t SimplemapPartition::submap_count() const
@@ -277,6 +319,21 @@ void SimplemapPartition::save_to_file(const std::string& file) const
     f << "map_fingerprint: '"
       << mrpt::format("%016llx", static_cast<unsigned long long>(map_fingerprint)) << "'\n";
     f << "submap_count: " << submap_count() << "\n";
+    const auto writeList = [&f](const char* name, const std::vector<uint32_t>& v)
+    {
+        if (v.empty())
+        {
+            return;
+        }
+        f << name << ": [";
+        for (size_t i = 0; i < v.size(); i++)
+        {
+            f << (i > 0 ? ", " : "") << v[i];
+        }
+        f << "]\n";
+    };
+    writeList("submap_ids", submap_ids);
+    writeList("submap_flags", submap_flags);
     f << "# [keyframe, submap, voxels] per node\n";
     f << "nodes:\n";
     for (size_t n = 0; n < node_keyframe.size(); n++)
@@ -354,6 +411,22 @@ SimplemapPartition SimplemapPartition::load_from_file(const std::string& file)
     }
     ASSERT_EQUAL_(p.keyframe_count(), y["keyframe_count"].as<size_t>());
     const auto nSubmaps = y["submap_count"].as<size_t>();
+    const auto readList = [&](const char* name, std::vector<uint32_t>& v)
+    {
+        if (!y.has(name) || !y[name].isSequence())
+        {
+            return;
+        }
+        for (const auto& e : y[name].asSequence())
+        {
+            v.push_back(e.as<uint32_t>());
+        }
+        ASSERTMSG_(
+            v.size() == nSubmaps,
+            mrpt::format("Partition file: '%s' must have one entry per submap", name));
+    };
+    readList("submap_ids", p.submap_ids);
+    readList("submap_flags", p.submap_flags);
     for (const auto sm : p.node_submap)
     {
         ASSERTMSG_(sm < nSubmaps, "Partition file: node submap out of range");
@@ -407,11 +480,7 @@ SimplemapPartition partition_simplemap(
         size_t last = 0;
         for (size_t k = 0; k < N; k++)
         {
-            const bool isNode =
-                k == 0 ||
-                (poses[k].translation() - poses[last].translation()).norm() >=
-                    params.sample_distance ||
-                rotationAngle(poses[last], poses[k]) >= mrpt::DEG2RAD(params.sample_angle_deg);
+            const bool isNode = k == 0 || keyframe_is_node(poses[last], poses[k], params);
             if (isNode)
             {
                 nodeOfKf[k] = static_cast<int64_t>(out.node_keyframe.size());
@@ -496,8 +565,17 @@ SimplemapPartition partition_simplemap(
         });
     const double t2 = mrpt::Clock::nowDouble();
 
-    GraphPartitionStats cutStats;
-    out.node_submap = spectral_partition(nNodes, out.node_edges, params.partition, &cutStats);
+    GraphPartitionStats        cutStats;
+    std::vector<GraphPartInfo> parts;
+    out.node_submap =
+        spectral_partition(nNodes, out.node_edges, params.partition, &cutStats, &parts);
+    if (params.partition.max_cut_contrast > 0)
+    {
+        for (const auto& part : parts)
+        {
+            out.submap_flags.push_back(part.unclear ? SimplemapPartition::SUBMAP_UNCLEAR : 0U);
+        }
+    }
     const double t3 = mrpt::Clock::nowDouble();
 
     // Keyframe submaps: that of the most similar node

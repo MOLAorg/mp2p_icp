@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace mp2p_icp_filters
@@ -47,6 +48,14 @@ struct GraphPartitionParams
     /// Disconnected components are always split, whatever their size.
     std::size_t min_part_size = 5;
 
+    /// If > 0, a bisection is also accepted only if its cut is clear: its
+    /// weight at most this fraction of the typical cut inside each side (the
+    /// median of the sweep cuts on that side). A path of evenly overlapping
+    /// nodes (a walk in the open, a ring) has low normalized cuts anywhere but
+    /// no clear one: its parts are then kept whole and flagged as unclear
+    /// (GraphPartInfo). A door between two rooms is a clear cut. 0: no test.
+    double max_cut_contrast = 0;
+
     /// Krylov subspace size of each Lanczos run for the Fiedler vector
     std::size_t lanczos_size = 60;
 
@@ -63,6 +72,19 @@ struct GraphPartitionStats
 {
     std::size_t eigen_solves = 0;  //!< Fiedler vectors computed
     std::size_t unconverged  = 0;  //!< Of them, those that hit lanczos_max_restarts
+};
+
+/// Information on one part found by spectral_partition()
+struct GraphPartInfo
+{
+    /// Its nodes had splits with a normalized cut within max_ncut, but none
+    /// passed max_cut_contrast: it may hold several places without a clear
+    /// boundary between them.
+    bool unclear = false;
+
+    /// Lowest normalized cut of its last split attempt, among the splits with
+    /// both sides large enough (infinity: none was tried, e.g. too few nodes)
+    double best_ncut = std::numeric_limits<double>::infinity();
 };
 
 /** Normalized cut (Shi and Malik) of a two-way split of a graph:
@@ -90,14 +112,18 @@ struct GraphPartitionStats
  *  first, then each part is cut along the ordering of its Fiedler vector at
  *  the position of minimum normalized cut (a sweep), as long as that cut is
  *  at most GraphPartitionParams::max_ncut and both sides keep
- *  GraphPartitionParams::min_part_size nodes.
+ *  GraphPartitionParams::min_part_size nodes. With
+ *  GraphPartitionParams::max_cut_contrast, the position is the one of minimum
+ *  normalized cut among the clear ones.
  *
  *  Returns the part index of each node. Parts are numbered by their lowest
  *  node index. Deterministic. Duplicate edges add up; self loops are ignored.
+ *  `parts`, if given, receives the information of each part, by index.
  */
 [[nodiscard]] std::vector<uint32_t> spectral_partition(
     std::size_t nodeCount, const std::vector<WeightedEdge>& edges,
-    const GraphPartitionParams& params = {}, GraphPartitionStats* stats = nullptr);
+    const GraphPartitionParams& params = {}, GraphPartitionStats* stats = nullptr,
+    std::vector<GraphPartInfo>* parts = nullptr);
 
 /** @} */
 

@@ -82,11 +82,19 @@ using KeyframeSignature = std::vector<uint64_t>;
 /// Jaccard similarity |a & b| / |a | b| of two signatures (0 if both are empty)
 [[nodiscard]] double signature_similarity(const KeyframeSignature& a, const KeyframeSignature& b);
 
+/** The center of the voxel of one key of a signature (map frame), for the
+ *  voxel size it was built with (KeyframeSignatureParams::voxel_size). */
+[[nodiscard]] mrpt::math::TPoint3D signature_voxel_center(uint64_t key, double voxelSize);
+
 /** A graph of keyframes (nodes) weighted by their shared content: the Jaccard
  *  similarity of their signatures. Nodes are added one at a time, each one
  *  compared at once with all previous nodes through an inverted index of
  *  voxels, so the cost of an insertion grows with the number of earlier nodes
  *  that saw each of its voxels, not with the number of nodes.
+ *
+ *  With Parameters::keep_signatures, the signatures of nodes can be replaced
+ *  later (update_nodes()), e.g. after their poses change: the graph is then the
+ *  same as one built from scratch with the new signatures.
  */
 class KeyframeOverlapGraph
 {
@@ -95,6 +103,10 @@ class KeyframeOverlapGraph
     {
         /// Edges below this similarity are not stored
         double min_similarity = 0.02;
+
+        /// Keep the signature of each node (memory: one key per voxel), as
+        /// update_nodes() and node_signature() need
+        bool keep_signatures = false;
     };
 
     KeyframeOverlapGraph() = default;
@@ -102,6 +114,15 @@ class KeyframeOverlapGraph
 
     /// Adds a node and its edges to earlier nodes. Returns its index.
     uint32_t add_node(const KeyframeSignature& sig);
+
+    /** Replaces the signatures of existing nodes, (node, new signature) pairs
+     *  with distinct nodes, and recomputes all their edges. The edges are then
+     *  those of a graph built with add_node() from the current signatures, in
+     *  the same order. Needs Parameters::keep_signatures. */
+    void update_nodes(const std::vector<std::pair<uint32_t, KeyframeSignature>>& updates);
+
+    /// The current signature of a node. Needs Parameters::keep_signatures.
+    [[nodiscard]] const KeyframeSignature& node_signature(uint32_t node) const;
 
     /** Similarity of a signature with every node it shares content with, at
      *  least Parameters::min_similarity, sorted by node index. Does not
@@ -111,7 +132,9 @@ class KeyframeOverlapGraph
 
     [[nodiscard]] std::size_t node_count() const { return sizes_.size(); }
 
-    /// Edges (i < j), in order of insertion of node j, then by i
+    [[nodiscard]] const Parameters& parameters() const { return params_; }
+
+    /// Edges (i < j), sorted by j, then by i
     [[nodiscard]] const std::vector<WeightedEdge>& edges() const { return edges_; }
 
     /// Number of voxels in each node signature
@@ -122,6 +145,7 @@ class KeyframeOverlapGraph
     std::unordered_map<uint64_t, std::vector<uint32_t>> index_;
     std::vector<std::size_t>                            sizes_;
     std::vector<WeightedEdge>                           edges_;
+    std::vector<KeyframeSignature>                      signatures_;  // if kept
 
     // Shared voxels of `sig` with each node, as (node, count) sorted by node
     [[nodiscard]] std::vector<std::pair<uint32_t, uint32_t>> sharedCounts(

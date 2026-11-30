@@ -17,9 +17,12 @@
  */
 
 #include <mp2p_icp_filters/graph_partition.h>
+#include <mp2p_icp_filters/keyframe_overlap.h>
 #include <mrpt/core/exceptions.h>
+#include <mrpt/maps/CSimplePointsMap.h>
 
 #include <Eigen/Eigenvalues>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <random>
@@ -205,6 +208,180 @@ void test_normalized_cut()
     ASSERT_NEAR_(normalized_cut(4, e, {true, true, true, true}), 0.0, 1e-12);
 }
 
+// A path of evenly overlapping nodes has low normalized cuts but no clear one:
+// with the contrast test it stays whole, flagged as unclear
+void test_contrast_chain_unclear()
+{
+    const uint32_t       n = 200;
+    GraphPartitionParams p;
+    p.max_cut_contrast = 0.5;
+    std::vector<GraphPartInfo> parts;
+    const auto                 labels = spectral_partition(n, chain(n, 8), p, nullptr, &parts);
+    ASSERT_EQUAL_(std::set<uint32_t>(labels.begin(), labels.end()).size(), 1UL);
+    ASSERT_EQUAL_(parts.size(), 1UL);
+    ASSERT_(parts[0].unclear);
+    ASSERT_LT_(parts[0].best_ncut, p.max_ncut);
+
+    // Without the test: segments, none of them flagged
+    std::vector<GraphPartInfo> parts0;
+    const auto                 labels0 = spectral_partition(n, chain(n, 8), {}, nullptr, &parts0);
+    ASSERT_GT_(parts0.size(), 3UL);
+    for (const auto& info : parts0)
+    {
+        ASSERT_(!info.unclear);
+    }
+    ASSERT_EQUAL_(std::set<uint32_t>(labels0.begin(), labels0.end()).size(), parts0.size());
+}
+
+// Two rooms joined by a weak link: a clear cut, split with or without the test
+void test_contrast_rooms()
+{
+    std::vector<WeightedEdge> e;
+    addClique(e, 0, 20, 1.0);
+    addClique(e, 20, 25, 0.8);
+    e.push_back({3, 30, 0.05});
+    e.push_back({7, 41, 0.05});
+    GraphPartitionParams p;
+    p.max_cut_contrast = 0.5;
+    std::vector<GraphPartInfo> parts;
+    const auto                 labels = spectral_partition(45, e, p, nullptr, &parts);
+    for (uint32_t k = 0; k < 45; k++)
+    {
+        ASSERT_EQUAL_(labels[k], k < 20 ? 0U : 1U);
+    }
+    ASSERT_EQUAL_(parts.size(), 2UL);
+    ASSERT_(!parts[0].unclear && !parts[1].unclear);
+}
+
+// A path in the open that ends in a room: the room boundary is the only clear
+// cut, so the path stays one part, flagged, and the room another
+void test_contrast_path_and_room()
+{
+    const uint32_t            nPath = 120;
+    std::vector<WeightedEdge> e     = chain(nPath, 4);
+    addClique(e, nPath, 15, 0.6);
+    e.push_back({nPath - 1, nPath, 0.03});
+    e.push_back({nPath - 2, nPath + 1, 0.03});
+    GraphPartitionParams p;
+    p.max_cut_contrast = 0.5;
+    std::vector<GraphPartInfo> parts;
+    const auto                 labels = spectral_partition(nPath + 15, e, p, nullptr, &parts);
+    ASSERT_EQUAL_(parts.size(), 2UL);
+    for (uint32_t k = 0; k < nPath + 15; k++)
+    {
+        ASSERT_EQUAL_(labels[k], k < nPath ? 0U : 1U);
+    }
+    ASSERT_(parts[0].unclear);
+    ASSERT_(!parts[1].unclear);
+}
+
+// Random sorted, unique signatures over a small key space, so they overlap
+KeyframeSignature randomSignature(std::mt19937& rng, size_t size, uint64_t space)
+{
+    std::set<uint64_t> keys;
+    while (keys.size() < size)
+    {
+        keys.insert(rng() % space);
+    }
+    return {keys.begin(), keys.end()};
+}
+
+// Replacing signatures gives the same graph as building it from scratch
+void test_overlap_graph_update()
+{
+    std::mt19937                   rng(3);
+    const size_t                   n = 40;
+    std::vector<KeyframeSignature> sigs;
+    for (size_t k = 0; k < n; k++)
+    {
+        sigs.push_back(randomSignature(rng, 50 + rng() % 50, 400));
+    }
+    KeyframeOverlapGraph::Parameters gp;
+    gp.keep_signatures = true;
+    KeyframeOverlapGraph g(gp);
+    for (const auto& s : sigs)
+    {
+        g.add_node(s);
+    }
+
+    // Change a third of them, twice (the second time, some again):
+    for (int round = 0; round < 2; round++)
+    {
+        std::vector<std::pair<uint32_t, KeyframeSignature>> updates;
+        for (uint32_t k = round; k < n; k += 3)
+        {
+            sigs[k] = randomSignature(rng, 30 + rng() % 80, 400);
+            updates.emplace_back(k, sigs[k]);
+        }
+        // Not in node order, on purpose:
+        std::reverse(updates.begin(), updates.end());
+        g.update_nodes(updates);
+    }
+
+    KeyframeOverlapGraph ref(gp);
+    for (const auto& s : sigs)
+    {
+        ref.add_node(s);
+    }
+    ASSERT_EQUAL_(g.edges().size(), ref.edges().size());
+    for (size_t i = 0; i < ref.edges().size(); i++)
+    {
+        const auto& a = g.edges()[i];
+        const auto& b = ref.edges()[i];
+        ASSERT_(a.i == b.i && a.j == b.j && a.w == b.w);
+    }
+    for (uint32_t k = 0; k < n; k++)
+    {
+        ASSERT_(g.node_signature(k) == sigs[k]);
+        ASSERT_EQUAL_(g.signature_sizes()[k], sigs[k].size());
+        // The queries agree too:
+        ASSERT_(g.query(sigs[k]) == ref.query(sigs[k]));
+    }
+
+    // Without kept signatures, updates are refused:
+    KeyframeOverlapGraph plain;
+    plain.add_node(sigs[0]);
+    bool thrown = false;
+    try
+    {
+        plain.update_nodes({{0, sigs[1]}});
+    }
+    catch (const std::exception&)
+    {
+        thrown = true;
+    }
+    ASSERT_(thrown);
+}
+
+// Voxel centers decode the keys of a signature
+void test_signature_voxel_center()
+{
+    mrpt::maps::CSimplePointsMap pts;
+    pts.insertPoint(1.2f, -3.7f, 0.1f);
+    pts.insertPoint(-20.3f, 7.9f, -2.2f);
+    KeyframeSignatureParams p;
+    p.oriented                            = true;
+    const auto                        sig = keyframe_signature(pts, {0, 0, 0}, p);
+    std::vector<mrpt::math::TPoint3D> centers;
+    for (const auto key : sig)
+    {
+        centers.push_back(signature_voxel_center(key, p.voxel_size));
+    }
+    ASSERT_EQUAL_(centers.size(), 2UL);
+    const auto near = [&](const mrpt::math::TPoint3D& q)
+    {
+        return std::any_of(
+            centers.begin(), centers.end(),
+            [&](const auto& c)
+            {
+                return std::abs(c.x - q.x) <= 0.25 + 1e-9 && std::abs(c.y - q.y) <= 0.25 + 1e-9 &&
+                       std::abs(c.z - q.z) <= 0.25 + 1e-9;
+            });
+    };
+    ASSERT_(near({1.2, -3.7, 0.1}));
+    ASSERT_(near({-20.3, 7.9, -2.2}));
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
@@ -218,6 +395,11 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         test_fiedler_disconnected();
         test_long_chain();
         test_normalized_cut();
+        test_contrast_chain_unclear();
+        test_contrast_rooms();
+        test_contrast_path_and_room();
+        test_overlap_graph_update();
+        test_signature_voxel_center();
         std::cout << "All tests passed.\n";
         return 0;
     }

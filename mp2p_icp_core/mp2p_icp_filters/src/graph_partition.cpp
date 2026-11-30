@@ -288,11 +288,32 @@ struct Split
     double                ncut  = std::numeric_limits<double>::infinity();
     std::vector<uint32_t> a;  // local indices
     std::vector<uint32_t> b;
+
+    // Lowest normalized cut among the positions with both sides large enough
+    double best_ncut = std::numeric_limits<double>::infinity();
+    // With the contrast test: some position had a normalized cut within the
+    // threshold, whether it passed the test or not
+    bool any_low = false;
 };
 
-// Minimum normalized cut among the splits along the ordering of `f`
+// Median of v[first, last) (the upper one for an even count); `scratch` is reused
+double medianOf(
+    const std::vector<double>& v, size_t first, size_t last, std::vector<double>& scratch)
+{
+    scratch.assign(
+        v.begin() + static_cast<std::ptrdiff_t>(first),
+        v.begin() + static_cast<std::ptrdiff_t>(last));
+    const auto mid = scratch.begin() + static_cast<std::ptrdiff_t>(scratch.size() / 2);
+    std::nth_element(scratch.begin(), mid, scratch.end());
+    return *mid;
+}
+
+// Minimum normalized cut among the splits along the ordering of `f`, and with
+// maxContrast > 0, among the clear ones (see GraphPartitionParams::max_cut_contrast)
+// with a normalized cut of at most maxNcut.
 Split sweepCut(
-    const Csr& g, const std::vector<double>& d, const std::vector<double>& f, size_t minSize)
+    const Csr& g, const std::vector<double>& d, const std::vector<double>& f, size_t minSize,
+    double maxNcut, double maxContrast)
 {
     const size_t        n = g.size();
     std::vector<size_t> order(n);
@@ -301,12 +322,14 @@ Split sweepCut(
         order.begin(), order.end(),
         [&](size_t x, size_t y) { return f[x] < f[y] || (f[x] == f[y] && x < y); });
 
-    const double      vol  = std::accumulate(d.begin(), d.end(), 0.0);
-    double            cut  = 0;
-    double            volS = 0;
-    std::vector<bool> inS(n, false);
-    Split             best;
-    size_t            bestK = 0;
+    const double        vol  = std::accumulate(d.begin(), d.end(), 0.0);
+    double              cut  = 0;
+    double              volS = 0;
+    std::vector<bool>   inS(n, false);
+    std::vector<double> cuts(n > 0 ? n - 1 : 0, 0.0);
+    std::vector<double> ncuts(cuts.size(), std::numeric_limits<double>::infinity());
+    Split               best;
+    size_t              bestK = 0;
     for (size_t k = 0; k + 1 < n; k++)
     {
         const size_t u = order[k];
@@ -316,12 +339,14 @@ Split sweepCut(
         }
         inS[u] = true;
         volS += d[u];
+        cuts[k] = std::max(0.0, cut);
         if (k + 1 < minSize || n - k - 1 < minSize)
         {
             continue;
         }
-        const double c    = std::max(0.0, cut);
+        const double c    = cuts[k];
         const double ncut = c / volS + c / (vol - volS);
+        ncuts[k]          = ncut;
         if (ncut < best.ncut)
         {
             best.ncut  = ncut;
@@ -329,6 +354,45 @@ Split sweepCut(
             bestK      = k;
         }
     }
+    best.best_ncut = best.ncut;
+
+    if (best.found && maxContrast > 0)
+    {
+        // The clear positions only, in order of normalized cut:
+        std::vector<size_t> candidates;
+        for (size_t k = 0; k < ncuts.size(); k++)
+        {
+            if (ncuts[k] <= maxNcut)
+            {
+                candidates.push_back(k);
+            }
+        }
+        std::sort(
+            candidates.begin(), candidates.end(),
+            [&](size_t x, size_t y)
+            { return ncuts[x] < ncuts[y] || (ncuts[x] == ncuts[y] && x < y); });
+        best.any_low = !candidates.empty();
+        best.found   = false;
+        best.ncut    = std::numeric_limits<double>::infinity();
+        std::vector<double> scratch;
+        for (const size_t k : candidates)
+        {
+            // The typical cut inside each side: the sweep positions within it
+            const double ref = std::min(
+                k > 0 ? medianOf(cuts, 0, k, scratch) : std::numeric_limits<double>::infinity(),
+                k + 1 < cuts.size() ? medianOf(cuts, k + 1, cuts.size(), scratch)
+                                    : std::numeric_limits<double>::infinity());
+            const bool clear = std::isinf(ref) || cuts[k] <= maxContrast * ref;
+            if (clear)
+            {
+                best.found = true;
+                best.ncut  = ncuts[k];
+                bestK      = k;
+                break;
+            }
+        }
+    }
+
     if (best.found)
     {
         for (size_t k = 0; k < n; k++)
@@ -428,12 +492,18 @@ std::vector<double> fiedler_vector(
 
 std::vector<uint32_t> spectral_partition(
     std::size_t nodeCount, const std::vector<WeightedEdge>& edges,
-    const GraphPartitionParams& params, GraphPartitionStats* stats)
+    const GraphPartitionParams& params, GraphPartitionStats* stats,
+    std::vector<GraphPartInfo>* parts)
 {
     MRPT_START
     ASSERT_GE_(params.min_part_size, 1UL);
+    ASSERT_GE_(params.max_cut_contrast, 0.0);
 
     std::vector<uint32_t> labels(nodeCount, 0);
+    if (parts)
+    {
+        parts->clear();
+    }
     if (nodeCount == 0)
     {
         return labels;
@@ -443,6 +513,7 @@ std::vector<uint32_t> spectral_partition(
     std::vector<int64_t>               local(nodeCount, -1);
     std::vector<std::vector<uint32_t>> stack;
     std::vector<std::vector<uint32_t>> leaves;
+    std::vector<GraphPartInfo>         leafInfo;
 
     stack.emplace_back(nodeCount);
     std::iota(stack.back().begin(), stack.back().end(), 0U);
@@ -465,6 +536,7 @@ std::vector<uint32_t> spectral_partition(
         if (nodes.size() < 2 * params.min_part_size || nodes.size() < 2)
         {
             leaves.push_back(nodes);
+            leafInfo.emplace_back();
             continue;
         }
         const auto d         = degrees(s);
@@ -475,10 +547,14 @@ std::vector<uint32_t> spectral_partition(
             stats->eigen_solves++;
             stats->unconverged += converged ? 0 : 1;
         }
-        const auto split = sweepCut(s, d, f, params.min_part_size);
+        const auto split =
+            sweepCut(s, d, f, params.min_part_size, params.max_ncut, params.max_cut_contrast);
         if (!split.found || split.ncut > params.max_ncut)
         {
             leaves.push_back(nodes);
+            auto& info     = leafInfo.emplace_back();
+            info.best_ncut = split.best_ncut;
+            info.unclear   = split.any_low;
             continue;
         }
         stack.push_back(toGlobal(split.a, nodes));
@@ -486,14 +562,20 @@ std::vector<uint32_t> spectral_partition(
     }
 
     // Number the parts by their lowest node:
+    std::vector<size_t> byFirst(leaves.size());
+    std::iota(byFirst.begin(), byFirst.end(), 0);
     std::sort(
-        leaves.begin(), leaves.end(),
-        [](const auto& a, const auto& b) { return a.front() < b.front(); });
-    for (size_t p = 0; p < leaves.size(); p++)
+        byFirst.begin(), byFirst.end(),
+        [&](size_t a, size_t b) { return leaves[a].front() < leaves[b].front(); });
+    for (size_t p = 0; p < byFirst.size(); p++)
     {
-        for (const uint32_t u : leaves[p])
+        for (const uint32_t u : leaves[byFirst[p]])
         {
             labels[u] = static_cast<uint32_t>(p);
+        }
+        if (parts)
+        {
+            parts->push_back(leafInfo[byFirst[p]]);
         }
     }
     return labels;

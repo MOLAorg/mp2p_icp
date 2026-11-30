@@ -73,6 +73,7 @@ struct cli_flags
     double      arg_overlap_max_range  = 0;
     double      arg_overlap_decimation = 0.1;
     double      arg_max_ncut           = 0.2;
+    double      arg_max_cut_contrast   = 0;
     size_t      arg_min_submap_nodes   = 5;
     std::string arg_output_colored_map;
 
@@ -204,6 +205,10 @@ struct cli_flags
         cmd.add_option(
             "--max-ncut", arg_max_ncut,
             "partition: split a group of keyframes only if the normalized cut is at most this");
+        cmd.add_option(
+            "--max-cut-contrast", arg_max_cut_contrast,
+            "partition: split only where the cut is at most this fraction of the typical cut "
+            "inside each side (0: no test)");
         cmd.add_option(
             "--min-submap-nodes", arg_min_submap_nodes,
             "partition: fewest sampled keyframes on each side of a split");

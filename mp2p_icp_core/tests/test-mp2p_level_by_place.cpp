@@ -196,7 +196,52 @@ void test_partition_two_rooms(bool oriented)
             ASSERT_NEAR_(back.keyframe_links[k][l].second, part.keyframe_links[k][l].second, 1e-5);
         }
     }
+    ASSERT_(back.submap_ids.empty() && back.submap_flags.empty());
     mrpt::system::deleteFile(file);
+
+    // With stable ids and flags (as a live partition writes them):
+    auto withIds         = part;
+    withIds.submap_ids   = {7, 3};
+    withIds.submap_flags = {SimplemapPartition::SUBMAP_CLOSED, SimplemapPartition::SUBMAP_UNCLEAR};
+    withIds.save_to_file(file);
+    const auto backIds = SimplemapPartition::load_from_file(file);
+    ASSERT_(backIds.submap_ids == withIds.submap_ids);
+    ASSERT_(backIds.submap_flags == withIds.submap_flags);
+    mrpt::system::deleteFile(file);
+
+    // The public signature and node rule are the ones partition_simplemap() uses:
+    {
+        KeyframeOverlapGraph  g(p.graph);
+        const auto            pipeline = decimated_keyframes_pipeline(p.decimation_voxel);
+        mrpt::poses::CPose3D  last;
+        std::vector<uint32_t> nodes;
+        for (size_t k = 0; k < sm.size(); k++)
+        {
+            const auto& [pose, sf, twist] = sm.get(k);
+            const auto robot              = pose->getMeanVal();
+            if (k > 0 && !keyframe_is_node(last, robot, p))
+            {
+                continue;
+            }
+            last = robot;
+            nodes.push_back(static_cast<uint32_t>(k));
+            g.add_node(keyframe_signature_from_observations(*sf, robot, pipeline, p.signature));
+        }
+        ASSERT_(nodes == part.node_keyframe);
+        ASSERT_EQUAL_(g.edges().size(), part.node_edges.size());
+        for (size_t e = 0; e < g.edges().size(); e++)
+        {
+            ASSERT_EQUAL_(g.edges()[e].i, part.node_edges[e].i);
+            ASSERT_EQUAL_(g.edges()[e].j, part.node_edges[e].j);
+            ASSERT_EQUAL_(g.edges()[e].w, part.node_edges[e].w);
+        }
+        std::vector<mrpt::Clock::time_point> stamps;
+        for (const auto& [pose, sf, twist] : sm)
+        {
+            stamps.push_back(fingerprint_stamp(*sf));
+        }
+        ASSERT_EQUAL_(keyframe_stamps_fingerprint(stamps), simplemap_fingerprint(sm));
+    }
 
     // Same result with a single thread:
 #if defined(MP2P_TEST_HAS_TBB)
