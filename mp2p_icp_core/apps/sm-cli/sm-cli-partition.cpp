@@ -225,10 +225,11 @@ or below it, and two nodes are as similar as the voxels they share (Jaccard). Th
 graph is split by recursive normalized cuts. Every keyframe joins the submap
 of its most similar node. Poses are used as they are: no registration.
 
-With --max-cut-contrast, a split must also be clear: no pair of nodes across it
-may share more than that fraction of what a node typically shares with its most
-similar neighbor. A walk in the open has low cuts anywhere but no clear one; such
-submaps are kept whole and flagged as unclear.
+With --max-cut-contrast, a split must also be clear: no edge of the graph across
+it may be stronger than that fraction of what a node typically shares with its
+most similar neighbor (pairs below the minimum similarity are not edges, and
+disconnected parts are always split). A walk in the open has low cuts anywhere
+but no clear one; such submaps are kept whole and flagged as unclear.
 
 The output is read by `sm-cli level-walls --by-submap`.
 

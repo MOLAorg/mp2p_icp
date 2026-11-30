@@ -265,9 +265,10 @@ How it works:
 - Every keyframe is linked to its most similar nodes, and joins the submap of the best one.
 
 A path in the open (a street, a field) has low normalized cuts anywhere along it but no clear one: its submaps are
-arbitrary segments. With ``--max-cut-contrast`` (e.g. 0.6), a split must also be clear: no pair of nodes across it may
-share more than that fraction of what a node typically shares with its most similar neighbor (the median over the
-nodes of their strongest edge). Across a door or a wall, the two sides share little; at any point of a path in the
+arbitrary segments. With ``--max-cut-contrast`` (e.g. 0.6), a split must also be clear: no edge of the graph across it may
+be stronger than that fraction of what a node typically shares with its most similar neighbor (the median over the
+nodes of their strongest edge). Node pairs below the minimum similarity are not edges, and disconnected parts are
+always split. Across a door or a wall, the two sides share little; at any point of a path in the
 open, the nodes on both sides share about as much as neighbors do. The lowest normalized cut among the clear positions
 is taken; a part with low cuts but none clear is kept whole and flagged as unclear (``submap_flags``).
 

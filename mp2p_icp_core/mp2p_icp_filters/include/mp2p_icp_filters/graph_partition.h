@@ -56,7 +56,9 @@ struct GraphPartitionParams
     /// a door or a wall, the two sides share much less than neighbors usually
     /// do; anywhere along a path in the open (a street, a field) they share
     /// about as much. Parts with low normalized cuts but no clear one are kept
-    /// whole and flagged as unclear (GraphPartInfo). 0: no test.
+    /// whole and flagged as unclear (GraphPartInfo). Only the edges given count
+    /// (e.g. not the pairs an overlap graph left out below its minimum
+    /// similarity), and disconnected components are always split. 0: no test.
     double max_cut_contrast = 0;
 
     /// Krylov subspace size of each Lanczos run for the Fiedler vector
