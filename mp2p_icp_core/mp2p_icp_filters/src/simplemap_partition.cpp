@@ -422,8 +422,8 @@ SimplemapPartition SimplemapPartition::load_from_file(const std::string& file)
             v.push_back(e.as<uint32_t>());
         }
         ASSERTMSG_(
-            v.size() == nSubmaps,
-            mrpt::format("Partition file: '%s' must have one entry per submap", name));
+            v.empty() || v.size() == nSubmaps,
+            mrpt::format("Partition file: '%s' must be empty or have one entry per submap", name));
     };
     readList("submap_ids", p.submap_ids);
     readList("submap_flags", p.submap_flags);

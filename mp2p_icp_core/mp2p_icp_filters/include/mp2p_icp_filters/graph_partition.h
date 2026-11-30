@@ -83,13 +83,13 @@ struct GraphPartitionStats
  *  start the next call near the solution when the graph changed little (e.g.
  *  it grew by a few nodes): long, slowly converging graphs then need a few
  *  Lanczos runs instead of many. A part takes the vector of the earlier part
- *  with the same lowest node, if any (new nodes: the mean of their known
- *  neighbors). The results may differ from a cold start only within the
- *  eigen solver tolerance. */
+ *  with the same lowest node and depth in the recursion, if any (new nodes:
+ *  the mean of their known neighbors). The results may differ from a cold
+ *  start only within the eigen solver tolerance. */
 struct GraphPartitionWarmStart
 {
-    /// Lowest node of each part solved -> (node, Fiedler value), sorted by node
-    std::map<uint32_t, std::vector<std::pair<uint32_t, double>>> vectors;
+    /// (lowest node, depth) of each part solved -> (node, Fiedler value), sorted by node
+    std::map<std::pair<uint32_t, uint32_t>, std::vector<std::pair<uint32_t, double>>> vectors;
 };
 
 /// Information on one part found by spectral_partition()

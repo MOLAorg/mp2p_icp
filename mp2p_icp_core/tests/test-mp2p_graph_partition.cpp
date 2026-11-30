@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
+#include <map>
 #include <random>
 #include <set>
 
@@ -275,6 +277,28 @@ void test_contrast_path_and_room()
     ASSERT_(!parts[1].unclear);
 }
 
+// Sweep positions with a side below min_part_size are never candidates of the
+// contrast test, whatever max_ncut is
+void test_contrast_respects_min_part_size()
+{
+    std::vector<WeightedEdge> e;
+    addClique(e, 0, 10, 1.0);
+    GraphPartitionParams p;
+    p.max_ncut                        = std::numeric_limits<double>::infinity();
+    p.max_cut_contrast                = 1.0;
+    p.min_part_size                   = 5;
+    const auto                 labels = spectral_partition(10, e, p);
+    std::map<uint32_t, size_t> sizes;
+    for (const auto l : labels)
+    {
+        sizes[l]++;
+    }
+    for (const auto& [l, n] : sizes)
+    {
+        ASSERT_GE_(n, p.min_part_size);
+    }
+}
+
 // Random sorted, unique signatures over a small key space, so they overlap
 KeyframeSignature randomSignature(std::mt19937& rng, size_t size, uint64_t space)
 {
@@ -417,6 +441,16 @@ void test_warm_start()
         const auto          a = spectral_partition(n, e, p, &cold);
         const auto          b = spectral_partition(n, e, p, &hot, nullptr, &warm);
         ASSERT_(a == b);
+        // One sorted vector per part solved (a part and its child that keeps
+        // its lowest node are different entries):
+        for (const auto& [key, vec] : warm.vectors)
+        {
+            ASSERT_EQUAL_(vec.front().first, key.first);
+            for (size_t i = 1; i < vec.size(); i++)
+            {
+                ASSERT_LT_(vec[i - 1].first, vec[i].first);
+            }
+        }
         if (n > 100)
         {
             coldRuns += cold.lanczos_runs;
@@ -464,6 +498,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         test_contrast_chain_unclear();
         test_contrast_rooms();
         test_contrast_path_and_room();
+        test_contrast_respects_min_part_size();
         test_overlap_graph_update();
         test_signature_voxel_center();
         test_warm_start();

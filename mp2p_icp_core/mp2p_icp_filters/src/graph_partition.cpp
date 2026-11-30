@@ -476,7 +476,8 @@ Split sweepCut(
         std::vector<size_t> candidates;
         for (size_t k = 0; k < ncuts.size(); k++)
         {
-            if (ncuts[k] <= maxNcut)
+            const bool sidesLargeEnough = k + 1 >= minSize && n - k - 1 >= minSize;
+            if (sidesLargeEnough && ncuts[k] <= maxNcut)
             {
                 candidates.push_back(k);
             }
@@ -621,21 +622,25 @@ std::vector<uint32_t> spectral_partition(
         return labels;
     }
 
-    const Csr                          g = buildCsr(nodeCount, edges);
-    std::vector<int64_t>               local(nodeCount, -1);
-    std::vector<std::vector<uint32_t>> stack;
-    std::vector<std::vector<uint32_t>> leaves;
-    std::vector<GraphPartInfo>         leafInfo;
-    // Fiedler vectors solved in this call (lowest node -> values), for the next one
-    std::map<uint32_t, std::vector<std::pair<uint32_t, double>>> solved;
+    const Csr            g = buildCsr(nodeCount, edges);
+    std::vector<int64_t> local(nodeCount, -1);
+    // Parts still to split, with their depth in the recursion
+    std::vector<std::pair<std::vector<uint32_t>, uint32_t>> stack;
+    std::vector<std::vector<uint32_t>>                      leaves;
+    std::vector<GraphPartInfo>                              leafInfo;
+    // Fiedler vectors solved in this call, for the next one
+    decltype(GraphPartitionWarmStart::vectors) solved;
 
-    stack.emplace_back(nodeCount);
-    std::iota(stack.back().begin(), stack.back().end(), 0U);
+    stack.emplace_back(std::vector<uint32_t>(nodeCount), 0U);
+    std::iota(stack.back().first.begin(), stack.back().first.end(), 0U);
 
     while (!stack.empty())
     {
-        const std::vector<uint32_t> nodes = std::move(stack.back());
+        const std::vector<uint32_t> nodes = std::move(stack.back().first);
+        const uint32_t              depth = stack.back().second;
         stack.pop_back();
+        // A part and the child that keeps its lowest node differ in depth:
+        const auto key = std::make_pair(nodes.front(), depth);
 
         const Csr  s     = subgraph(g, nodes, local);
         const auto comps = components(s);
@@ -643,7 +648,7 @@ std::vector<uint32_t> spectral_partition(
         {
             for (const auto& c : comps)
             {
-                stack.push_back(toGlobal(c, nodes));
+                stack.emplace_back(toGlobal(c, nodes), depth);
             }
             continue;
         }
@@ -657,12 +662,12 @@ std::vector<uint32_t> spectral_partition(
         bool       converged = true;
         size_t     restarts  = 0;
 
-        // A start vector from the part of an earlier call with the same lowest node:
+        // A start vector from the part of an earlier call with the same lowest
+        // node and depth:
         std::vector<double> start;
         if (warmStart)
         {
-            if (const auto it = warmStart->vectors.find(nodes.front());
-                it != warmStart->vectors.end())
+            if (const auto it = warmStart->vectors.find(key); it != warmStart->vectors.end())
             {
                 start.assign(nodes.size(), std::numeric_limits<double>::quiet_NaN());
                 size_t k = 0;
@@ -691,7 +696,8 @@ std::vector<uint32_t> spectral_partition(
         }
         if (warmStart)
         {
-            auto& v = solved[nodes.front()];
+            auto& v = solved[key];
+            v.clear();
             v.reserve(nodes.size());
             for (size_t k = 0; k < nodes.size(); k++)
             {
@@ -708,8 +714,8 @@ std::vector<uint32_t> spectral_partition(
             info.unclear   = split.any_low;
             continue;
         }
-        stack.push_back(toGlobal(split.a, nodes));
-        stack.push_back(toGlobal(split.b, nodes));
+        stack.emplace_back(toGlobal(split.a, nodes), depth + 1);
+        stack.emplace_back(toGlobal(split.b, nodes), depth + 1);
     }
 
     if (warmStart)

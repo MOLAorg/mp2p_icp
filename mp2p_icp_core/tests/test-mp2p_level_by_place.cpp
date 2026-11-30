@@ -33,6 +33,7 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <set>
 
@@ -207,6 +208,16 @@ void test_partition_two_rooms(bool oriented)
     const auto backIds = SimplemapPartition::load_from_file(file);
     ASSERT_(backIds.submap_ids == withIds.submap_ids);
     ASSERT_(backIds.submap_flags == withIds.submap_flags);
+    mrpt::system::deleteFile(file);
+
+    // Explicitly empty optional lists are the same as none:
+    part.save_to_file(file);
+    {
+        std::ofstream f(file, std::ios::app);
+        f << "submap_ids: []\nsubmap_flags: []\n";
+    }
+    const auto backEmpty = SimplemapPartition::load_from_file(file);
+    ASSERT_(backEmpty.submap_ids.empty() && backEmpty.submap_flags.empty());
     mrpt::system::deleteFile(file);
 
     // The public signature and node rule are the ones partition_simplemap() uses:
