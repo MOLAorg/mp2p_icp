@@ -337,6 +337,38 @@ struct Split
     bool any_low = false;
 };
 
+// The same graph with parallel edges merged into one (weights add up)
+Csr coalesced(const Csr& g)
+{
+    Csr                                      out;
+    std::vector<std::pair<uint32_t, double>> nbrs;
+    out.start.reserve(g.size() + 1);
+    out.start.push_back(0);
+    for (size_t u = 0; u < g.size(); u++)
+    {
+        nbrs.clear();
+        for (size_t e = g.start[u]; e < g.start[u + 1]; e++)
+        {
+            nbrs.emplace_back(g.nbr[e], g.w[e]);
+        }
+        std::sort(
+            nbrs.begin(), nbrs.end(),
+            [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (size_t i = 0; i < nbrs.size(); i++)
+        {
+            if (i > 0 && nbrs[i].first == out.nbr.back())
+            {
+                out.w.back() += nbrs[i].second;
+                continue;
+            }
+            out.nbr.push_back(nbrs[i].first);
+            out.w.push_back(nbrs[i].second);
+        }
+        out.start.push_back(out.nbr.size());
+    }
+    return out;
+}
+
 // For each sweep position k (cut between order[k] and order[k+1]), the weight of
 // the strongest edge across it: an edge between positions p < q crosses the
 // cuts p..q-1. Edges in decreasing weight fill the positions not filled yet.
@@ -491,8 +523,10 @@ Split sweepCut(
         best.ncut    = std::numeric_limits<double>::infinity();
         if (!candidates.empty())
         {
-            const auto   crossing = strongestCrossing(g, order);
-            const double typical  = typicalStrongestEdge(g);
+            // Parallel edges count as one, with their weights added up:
+            const Csr    merged   = coalesced(g);
+            const auto   crossing = strongestCrossing(merged, order);
+            const double typical  = typicalStrongestEdge(merged);
             for (const size_t k : candidates)
             {
                 if (crossing[k] <= maxContrast * typical)

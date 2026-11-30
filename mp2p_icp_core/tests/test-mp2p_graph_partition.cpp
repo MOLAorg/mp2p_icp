@@ -299,6 +299,27 @@ void test_contrast_respects_min_part_size()
     }
 }
 
+// Parallel edges add up in the contrast test, as everywhere else: two edges of
+// 0.4 are one of 0.8
+void test_contrast_parallel_edges()
+{
+    GraphPartitionParams p;
+    p.max_cut_contrast = 0.5;
+    p.min_part_size    = 3;
+    std::vector<WeightedEdge> twoEdges;
+    addClique(twoEdges, 0, 5, 1.0);
+    addClique(twoEdges, 5, 5, 1.0);
+    std::vector<WeightedEdge> oneEdge = twoEdges;
+    twoEdges.push_back({4, 5, 0.4});
+    twoEdges.push_back({4, 5, 0.4});
+    oneEdge.push_back({4, 5, 0.8});
+    const auto a = spectral_partition(10, twoEdges, p);
+    const auto b = spectral_partition(10, oneEdge, p);
+    ASSERT_(a == b);
+    // 0.8 > 0.5 times 1: not a clear cut
+    ASSERT_EQUAL_(std::set<uint32_t>(a.begin(), a.end()).size(), 1UL);
+}
+
 // Random sorted, unique signatures over a small key space, so they overlap
 KeyframeSignature randomSignature(std::mt19937& rng, size_t size, uint64_t space)
 {
@@ -499,6 +520,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         test_contrast_rooms();
         test_contrast_path_and_room();
         test_contrast_respects_min_part_size();
+        test_contrast_parallel_edges();
         test_overlap_graph_update();
         test_signature_voxel_center();
         test_warm_start();
