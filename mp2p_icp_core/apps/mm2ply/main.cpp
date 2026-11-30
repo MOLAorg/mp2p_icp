@@ -26,7 +26,6 @@
 #include <mrpt/system/filesystem.h>
 #include <mrpt/system/os.h>
 #include <mrpt/system/string_utils.h>
-#include <mrpt/version.h>
 
 #include <CLI/CLI.hpp>
 #include <iostream>
@@ -164,12 +163,10 @@ int main(int argc, char** argv)
             // Validate selected fields exist in this point cloud
             if (!selectedFields.empty())
             {
-                const auto f_names = pts->getPointFieldNames_float();
-#if MRPT_VERSION >= 0x020f03  // 2.15.3
+                const auto f_names   = pts->getPointFieldNames_float();
                 const auto d_names   = pts->getPointFieldNames_double();
                 const auto u16_names = pts->getPointFieldNames_uint16();
                 const auto u8_names  = pts->getPointFieldNames_uint8();
-#endif
 
                 // Filter selectedFields to only include fields that exist
                 for (const auto& field : selectedFields)
@@ -187,7 +184,6 @@ int main(int argc, char** argv)
                             }
                         }
                     }
-#if MRPT_VERSION >= 0x020f03  // 2.15.3
                     if (!found)
                     {
                         for (const auto& n : d_names)
@@ -221,7 +217,6 @@ int main(int argc, char** argv)
                             }
                         }
                     }
-#endif
 
                     if (!found)
                     {
@@ -231,7 +226,6 @@ int main(int argc, char** argv)
                         {
                             std::cerr << ", " << fn;
                         }
-#if MRPT_VERSION >= 0x020f03  // 2.15.3
                         for (const auto& fn : d_names)
                         {
                             std::cerr << ", " << fn;
@@ -244,7 +238,6 @@ int main(int argc, char** argv)
                         {
                             std::cerr << ", " << fn;
                         }
-#endif
                         std::cerr << " - skipping this field." << std::endl;
                         if (!argIgnoreMissingFields)
                         {

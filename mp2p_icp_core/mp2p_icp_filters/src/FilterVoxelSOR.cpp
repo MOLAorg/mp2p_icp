@@ -27,7 +27,6 @@
 #include <mrpt/containers/yaml.h>
 #include <mrpt/maps/CSimplePointsMap.h>
 #include <mrpt/math/ops_containers.h>  // meanAndStd
-#include <mrpt/version.h>
 
 #if defined(MP2P_HAS_TBB)
 #include <tbb/blocked_range.h>
@@ -270,20 +269,12 @@ void FilterVoxelSOR::filter(mp2p_icp::metric_map_t& inOut) const
         if (isInlier[idx])
         {
             inliersCount++;
-#if MRPT_VERSION >= 0x020f03  // 2.15.3
             outInliers->insertPointFrom(idx, ctxI);
-#else
-            outInliers->insertPointFrom(*pcIn, idx, ctxI);
-#endif
         }
         else if (outOutliers)
         {
             outliersCount++;
-#if MRPT_VERSION >= 0x020f03  // 2.15.3
             outOutliers->insertPointFrom(idx, *ctxO);
-#else
-            outOutliers->insertPointFrom(*pcIn, idx, *ctxO);
-#endif
         }
     }
 

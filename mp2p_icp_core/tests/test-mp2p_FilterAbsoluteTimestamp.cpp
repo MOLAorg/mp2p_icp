@@ -23,7 +23,6 @@
 #include <mrpt/core/exceptions.h>
 #include <mrpt/maps/CGenericPointsMap.h>
 #include <mrpt/system/datetime.h>
-#include <mrpt/version.h>
 
 #include <iostream>
 
@@ -31,10 +30,7 @@ using namespace mp2p_icp_filters;
 
 int main()
 {
-#if MRPT_VERSION < 0x020f04
-    std::cerr << "*SKIPPING TEST*: due to missing MRPT>=2.15.4 for this filter\n";
-    return 0;
-#elif !defined MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION
+#if !defined MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION
     std::cerr << "*SKIPPING TEST*: due to missing mola_imu_preintegration for this filter\n";
     return 0;
 #else

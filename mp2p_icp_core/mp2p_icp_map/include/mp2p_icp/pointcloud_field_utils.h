@@ -35,11 +35,8 @@ namespace mp2p_icp
  *  in any destination field being zero-padded (i.e. the field exists in \a dst
  *  but is absent in \a src).
  *
- *  This situation is benign on MRPT < 2.15.13 (those fields were simply
- *  skipped, which caused sanity-check crashes), and is
- *  handled correctly from MRPT 2.15.13 onwards by writing explicit zeros.
- *  However, silent zero-padding may still indicate a configuration problem,
- *  or sensor drops.
+ *  Such fields are filled with explicit zeros, but silent zero-padding may
+ *  still indicate a configuration problem, or sensor drops.
  *
  *  One WARN-level message is emitted per mismatched field name.
  *

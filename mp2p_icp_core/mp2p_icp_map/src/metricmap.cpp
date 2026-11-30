@@ -22,6 +22,8 @@
 #include <mp2p_icp/metricmap.h>
 #include <mrpt/containers/yaml.h>
 #include <mrpt/core/format.h>
+#include <mrpt/io/CCompressedInputStream.h>
+#include <mrpt/io/CCompressedOutputStream.h>
 #include <mrpt/maps/CGenericPointsMap.h>
 #include <mrpt/maps/CVoxelMap.h>
 #include <mrpt/maps/CVoxelMapRGB.h>
@@ -36,14 +38,6 @@
 #include <mrpt/viz/CPointCloudColoured.h>
 #include <mrpt/viz/CSetOfLines.h>
 #include <mrpt/viz/CSetOfObjects.h>
-
-#if MRPT_VERSION >= 0x020f07
-#include <mrpt/io/CCompressedInputStream.h>
-#include <mrpt/io/CCompressedOutputStream.h>
-#else
-#include <mrpt/io/CFileGZInputStream.h>
-#include <mrpt/io/CFileGZOutputStream.h>
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -551,9 +545,7 @@ void metric_map_t::get_visualization_map_layer(
         vizParams.colorizeByField = p.colorMode->recolorizeByField.value();
         vizParams.colorMap        = p.colorMode->colorMap;
 
-#if MRPT_VERSION >= 0x020f0d
         vizParams.outlierRejectionPercentile = p.colorMode->autoBoundingBoxOutliersPercentile;
-#endif
 
         mrpt::obs::recolorize3Dpc(glPts, pts.get(), vizParams);
 
@@ -826,18 +818,9 @@ std::string metric_map_t::contents_summary() const
 }
 
 bool metric_map_t::save_to_file(
-#if MRPT_VERSION >= 0x020f07
-    const std::string& fileName, const mrpt::io::CompressionOptions& co
-#else
-    const std::string& fileName
-#endif
-) const
+    const std::string& fileName, const mrpt::io::CompressionOptions& co) const
 {
-#if MRPT_VERSION >= 0x020f07
     auto f = mrpt::io::CCompressedOutputStream(fileName, mrpt::io::OpenMode::TRUNCATE, co);
-#else
-    auto f = mrpt::io::CFileGZOutputStream(fileName);
-#endif
     if (!f.is_open())
     {
         return false;
@@ -861,11 +844,7 @@ bool metric_map_t::load_from_file(
 {
     using namespace std::string_literals;
 
-#if MRPT_VERSION >= 0x020f07
     auto f = mrpt::io::CCompressedInputStream(fileName);
-#else
-    auto f = mrpt::io::CFileGZInputStream(fileName);
-#endif
     if (!f.is_open())
     {
         if (outErrorMsg)

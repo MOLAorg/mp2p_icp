@@ -28,15 +28,9 @@
 #include <mrpt/system/filesystem.h>
 #include <mrpt/system/os.h>
 #include <mrpt/system/string_utils.h>
-#include <mrpt/version.h>
 
 #include <CLI/CLI.hpp>
 #include <stdexcept>
-
-#if MRPT_VERSION < 0x030000  // <3.0.0
-#include <mrpt/maps/CPointsMapXYZI.h>
-#include <mrpt/maps/CPointsMapXYZIRT.h>
-#endif
 
 namespace
 {
@@ -206,19 +200,15 @@ void run_mm2txt()
             {
                 const auto& floatFields  = genxyz->float_fields();
                 const auto& uint16Fields = genxyz->uint16_fields();
-#if MRPT_VERSION >= 0x020f03  // 2.15.3
                 const auto& doubleFields = genxyz->double_fields();
                 const auto& uint8Fields  = genxyz->uint8_fields();
-#endif
 
                 for (const auto& field : selectedFields)
                 {
                     bool found =
                         (field == "x" || field == "y" || field == "z" || floatFields.count(field) ||
                          uint16Fields.count(field));
-#if MRPT_VERSION >= 0x020f03  // 2.15.3
                     found = found || doubleFields.count(field) || uint8Fields.count(field);
-#endif
 
                     if (!found)
                     {
@@ -232,7 +222,6 @@ void run_mm2txt()
                         {
                             std::cerr << ", " << fname;
                         }
-#if MRPT_VERSION >= 0x020f03  // 2.15.3
                         for (const auto& [fname, _] : doubleFields)
                         {
                             std::cerr << ", " << fname;
@@ -241,7 +230,6 @@ void run_mm2txt()
                         {
                             std::cerr << ", " << fname;
                         }
-#endif
                         std::cerr << " - skipping this field." << std::endl;
                         if (!argIgnoreMissingFields)
                         {
@@ -273,33 +261,6 @@ void run_mm2txt()
             opts.transform = T_enu_to_map;
             mp2p_icp::save_point_cloud_to_txt(*genxyz, filName, opts);
         }
-#if MRPT_VERSION < 0x030000  // <3.0.0
-        else
-        {
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-            if (auto* xyzirt = dynamic_cast<const mrpt::maps::CPointsMapXYZIRT*>(pts); xyzirt)
-            {
-                printSelectedFieldsWarning();
-                xyzirt->saveXYZIRT_to_text_file(filName);
-            }
-            else if (auto* xyzi = dynamic_cast<const mrpt::maps::CPointsMapXYZI*>(pts); xyzi)
-            {
-                printSelectedFieldsWarning();
-
-                xyzi->saveXYZI_to_text_file(filName);
-            }
-            else
-            {
-                printSelectedFieldsWarning();
-                if (!pts->save3D_to_text_file(filName))
-                {
-                    THROW_EXCEPTION_FMT("Error saving to text file '%s'", filName.c_str());
-                }
-            }
-#pragma GCC diagnostic pop
-        }
-#else
         else
         {
             printSelectedFieldsWarning();
@@ -308,7 +269,6 @@ void run_mm2txt()
                 THROW_EXCEPTION_FMT("Error saving to text file '%s'", filName.c_str());
             }
         }
-#endif
     }
 }
 

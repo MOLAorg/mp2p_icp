@@ -24,6 +24,7 @@
 #include <mp2p_icp_filters/Generator.h>
 #include <mrpt/containers/yaml.h>
 #include <mrpt/core/Clock.h>
+#include <mrpt/io/CCompressedOutputStream.h>
 #include <mrpt/io/lazy_load_path.h>
 #include <mrpt/obs/CObservationPointCloud.h>
 #include <mrpt/obs/CRawlog.h>
@@ -32,17 +33,10 @@
 #include <mrpt/system/filesystem.h>
 #include <mrpt/system/os.h>
 #include <mrpt/system/progress.h>
-#include <mrpt/version.h>
 
 #include <CLI/CLI.hpp>
 #include <optional>
 #include <stdexcept>
-
-#if MRPT_VERSION >= 0x020f07
-#include <mrpt/io/CCompressedOutputStream.h>
-#else
-#include <mrpt/io/CFileGZOutputStream.h>
-#endif
 
 // CLI flags:
 struct Cli
@@ -196,12 +190,8 @@ void run_mm_filter(Cli& cli)
     const auto filOut = cli.argOutput;
     std::cout << "[rawlog-filter] Creating output rawlog file: '" << filOut << "'..." << std::endl;
 
-#if MRPT_VERSION >= 0x020f07
     mrpt::io::CCompressedOutputStream fo(
         filOut, mrpt::io::OpenMode::TRUNCATE, {mrpt::io::CompressionType::Zstd});
-#else
-    mrpt::io::CFileGZOutputStream fo(filOut);
-#endif
 
     auto outArch = mrpt::serialization::archiveFrom(fo);
 

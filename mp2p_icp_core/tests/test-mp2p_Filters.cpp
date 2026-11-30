@@ -30,7 +30,6 @@
 #include <mrpt/math/TPlane.h>
 #include <mrpt/math/ops_containers.h>
 #include <mrpt/system/filesystem.h>
-#include <mrpt/version.h>
 
 #include <iostream>
 #include <random>
@@ -62,11 +61,7 @@ mrpt::maps::CPointsMap::Ptr createTestPointsWithIntensity(
             float intensity = static_cast<float>(i * n_y + j) / static_cast<float>(n_x * n_y - 1);
 
             pc->insertPointFast(x, y, z);
-#if MRPT_VERSION >= 0x020f00
             pc->insertPointField_float(INTENSITY, intensity);
-#else
-            pc->insertPointField_Intensity(intensity);
-#endif
         }
     }
     return pc;
@@ -322,11 +317,7 @@ void test_FilterByIntensity_ExactThreshold()
     for (size_t i = 0; i < intensities.size(); ++i)
     {
         pc->insertPointFast(static_cast<float>(i), 0.0f, 0.0f);
-#if MRPT_VERSION >= 0x020f00
         pc->insertPointField_float(INTENSITY, intensities[i]);
-#else
-        pc->insertPointField_Intensity(intensities[i]);
-#endif
     }
 
     FilterByIntensity filter;

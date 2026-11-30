@@ -220,12 +220,9 @@ MRPT is the `mrpt3` release: MRPT 3 is required, so tests against MRPT 2.x versi
 
 | Gate | Used in | Provided by | First version | Added | In all active distros |
 |---|---|---|---|---|---|
-| `MRPT_VERSION` tests against 2.x (`>= 0x020f00`, `0x020f03`, `0x020f04`, `0x020f07`, `0x020f0d`; `< 0x020f04`) | `LogRecord.{h,cpp}`, `metricmap.{h,cpp}`, `load_xyz_file.cpp`, `FilterBase.h`, `Filter{SOR,VoxelSOR,Polygon2D,ByExpression,AbsoluteTimestamp}.cpp`, apps `sm2mm`, `mm2txt`, `mm2ply`, `rawlog-filter`, `mm-viewer`, tests | MRPT | 2.15.0 to 2.15.13 | 2025-10-24 | yes: ready to remove (MRPT 3 is required) |
-| `MRPT_VERSION < 0x030000` | `apps/mm2txt/main.cpp` | MRPT | 3.0.0 | 2026-01-07 | yes: ready to remove |
 | `MRPT_VERSION >= 0x030504` | `mp2p_icp_map/src/metricmap.cpp` | MRPT | 3.6.0 (no 3.5.4 release) | 2026-10-27 | no: lyrical (3.3.1) |
 | `MRPT_HAS_METRIC_MAP_POINTS_VIEW` | `mp2p_icp_map/src/metricmap.cpp` | MRPT | 3.5.3 | 2026-11-03 | no: lyrical (3.3.1) |
 | `MRPT_VERSION < 0x030600` | `FilterTransformPointCloud.cpp`, `FilterMerge.cpp` | MRPT | 3.6.0 | 2026-10-31 | no: lyrical (3.3.1) |
-| `NANOFLANN_VERSION >= 0x150`, `< 0x150` | `mp2p_icp_filters/src/plane_segmentation.cpp` | nanoflann_vendor | 1.5.0 | 2026-11-25 | yes: ready to remove |
 
 Not listed, as optional dependencies: `MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION`, `MP2P_HAS_TBB`,
 `MP2P_HAS_SSE2`, `MP2P_HAS_AVX`.
