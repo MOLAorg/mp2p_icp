@@ -107,7 +107,9 @@ Filters are chained and applied in-place to `metric_map_t`, configured via YAML
 `graph_partition.h` (sparse normalized cuts: Lanczos Fiedler vector plus a sweep cut, Eigen only),
 `simplemap_partition.h` (submaps of keyframes that see the same place, their file format, the
 smooth up field) and `level_by_place.h` (positions solved on a graph, not integrated in time). Used by
-`sm-cli partition` and `sm-cli level-walls --by-submap`. Outputs must not depend on the thread
+`sm-cli partition` and `sm-cli level-walls --by-submap`, and by live partitions of growing maps
+(signature updates with `keep_signatures`, warm-started cuts, an optional clear-cut test that flags
+parts as unclear instead of cutting paths in the open). Outputs must not depend on the thread
 count: parallel loops write only their own slots, and ties break by index.
 
 ## Python bindings (`mp2p_icp_core/python/`)

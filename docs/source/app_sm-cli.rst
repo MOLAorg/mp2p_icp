@@ -243,6 +243,7 @@ Splits the keyframes of a simple-map into submaps that observe the same place, w
         [--overlap-max-range 0]             # ignore points farther than this [m] (0: all)
         [--overlap-decimation 0.1]          # decimation of each keyframe first [m]
         [--max-ncut 0.2]                    # split only below this normalized cut
+        [--max-cut-contrast 0]              # split only at clear cuts (0: no test)
         [--min-submap-nodes 5]              # fewest nodes on each side of a split
         [--output-colored-map <out.mm>]     # points with a 'submap' field
 
@@ -263,12 +264,25 @@ How it works:
   most ``--max-ncut`` and both sides keep ``--min-submap-nodes`` nodes. Disconnected parts are always split.
 - Every keyframe is linked to its most similar nodes, and joins the submap of the best one.
 
+A path in the open (a street, a field) has low normalized cuts anywhere along it but no clear one: its submaps are
+arbitrary segments. With ``--max-cut-contrast`` (e.g. 0.9), a split must also be clear: its cut at most that fraction
+of the typical cut inside each side (the median of the sweep cuts there). The lowest normalized cut among the clear
+positions is taken; a part with low cuts but none clear is kept whole and flagged as unclear (``submap_flags``).
+
 A higher ``--max-ncut`` (e.g. 0.5) splits the map into more, smaller submaps: ``level-walls --by-submap`` then follows
 a tilt that changes faster from place to place, at the cost of noisier estimates per submap and of more floor
 thickness where neighboring submaps disagree.
 
 The output YAML holds, per node, its keyframe and submap; the edges between nodes with their similarity; and per
-keyframe, its submap and links. The keyframe count must match the simple-map it is used with.
+keyframe, its submap and links. The keyframe count must match the simple-map it is used with. Optional entries: a
+stable id per submap (``submap_ids``, e.g. the place ids of a live partition) and flags (``submap_flags``: 1, unclear;
+2, closed).
+
+The same functions build partitions live, as a map grows (e.g. a mapper's keyframes): the overlap graph takes
+signature updates of existing nodes when their poses change (``KeyframeOverlapGraph::update_nodes()``, with
+``keep_signatures``), the keyframe signature is public (``keyframe_signature_from_observations()``), and
+``spectral_partition()`` can start the eigen solver from the vectors of the previous call (``GraphPartitionWarmStart``),
+which makes a re-cut of a long, slowly converging graph that grew a little several times cheaper.
 
 |
 
