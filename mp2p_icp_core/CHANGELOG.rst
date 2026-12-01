@@ -2,8 +2,8 @@
 Changelog for package mp2p_icp_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+3.3.0 (2026-12-01)
+------------------
 * New large-plane segmentation for point clouds and maps: segment_planes() and FilterPlaneSegmentation (per-point plane ids, plane and non-plane output layers, planes appended to metric_map_t::planes) (`#165 <https://github.com/MOLAorg/mp2p_icp/issues/165>`_)
 * New FilterBeamCorrection: per-beam LiDAR intrinsic corrections (elevation, azimuth, range; optional range scale and beam origin offsets), from an inline table or a calibration YAML file (`#166 <https://github.com/MOLAorg/mp2p_icp/issues/166>`_)
 * estimate_up_from_normals(): walls-only mode (flats_weight), a robust covariance of the up estimate (up_cov, up_sigmas_deg()) and a check of the walls against the floors (walls_contradict_flats); observability is now checked on every iteration (`#167 <https://github.com/MOLAorg/mp2p_icp/issues/167>`_, `#168 <https://github.com/MOLAorg/mp2p_icp/issues/168>`_)
