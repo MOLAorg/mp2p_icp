@@ -27,7 +27,9 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <new>
 #include <optional>
@@ -503,6 +505,41 @@ EstimateUpResult estimate_up_from_normals(
     }
 
     return r;
+
+    MRPT_END
+}
+
+double wall_deviation_deg(
+    const std::vector<mrpt::math::TVector3D>& normals, const mrpt::math::TVector3D& up,
+    const EstimateUpParams& params)
+{
+    MRPT_START
+
+    const double norm = up.norm();
+    ASSERTMSG_(norm > 0, "wall_deviation_deg(): 'up' must not be a null vector");
+    const auto u = up * (1.0 / norm);
+
+    // Angles from the horizontal plane, of the normals that the fit takes as walls:
+    std::vector<double> angles;
+    for (const auto& n : normals)
+    {
+        if (classify(n, u, params) == NormalKind::Wall)
+        {
+            angles.push_back(std::asin(std::abs(n.x * u.x + n.y * u.y + n.z * u.z)));
+        }
+    }
+    if (angles.empty() || angles.size() < params.min_population)
+    {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const auto mid = angles.begin() + static_cast<std::ptrdiff_t>(angles.size() / 2);
+    std::nth_element(angles.begin(), mid, angles.end());
+    double median = *mid;
+    if (angles.size() % 2 == 0)
+    {
+        median = 0.5 * (median + *std::max_element(angles.begin(), mid));
+    }
+    return mrpt::RAD2DEG(median);
 
     MRPT_END
 }

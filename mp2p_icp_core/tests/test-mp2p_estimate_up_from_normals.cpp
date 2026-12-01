@@ -30,6 +30,7 @@
 #include <limits>
 #include <random>
 #include <tuple>
+#include <vector>
 
 using namespace mp2p_icp_filters;
 
@@ -42,7 +43,17 @@ struct RoomOptions
     bool   wallsAlongX = true;  // walls at y=const (normal along y)
     bool   wallsAlongY = true;  // walls at x=const (normal along x)
     double noiseStd    = 0.003;
+    double bumps       = 0;  // amplitude [m] of smooth bumps on every surface (rock-like)
 };
+
+// Displacement of a rough surface at in-plane coordinates (u, v): bumps of
+// about 1-2 m with slopes of a few degrees, like a rock face.
+double bump(double amplitude, double u, double v)
+{
+    const double k = mrpt::DEG2RAD(360.0);
+    return amplitude * (std::sin(k * u / 1.7 + 0.3) * std::sin(k * v / 1.3 + 1.1) +
+                        0.6 * std::sin(k * u / 0.9 + 2.0) * std::cos(k * v / 2.1));
+}
 
 // A 6 x 4 x 2.5 m room sampled every 5 cm, transformed by `T`.
 mrpt::maps::CSimplePointsMap makeRoom(const mrpt::poses::CPose3D& T, const RoomOptions& o = {})
@@ -71,13 +82,14 @@ mrpt::maps::CSimplePointsMap makeRoom(const mrpt::poses::CPose3D& T, const RoomO
     {
         for (int j = 0; j <= ny; j++)
         {
+            const double dz = bump(o.bumps, i * step, j * step);
             if (o.floor)
             {
-                add(i * step, j * step, 0.0);
+                add(i * step, j * step, dz);
             }
             if (o.ceiling)
             {
-                add(i * step, j * step, sz);
+                add(i * step, j * step, sz - dz);
             }
         }
     }
@@ -87,16 +99,18 @@ mrpt::maps::CSimplePointsMap makeRoom(const mrpt::poses::CPose3D& T, const RoomO
         {
             if (o.wallsAlongX)
             {
-                add(i * step, 0.0, k * step);
-                add(i * step, sy, k * step);
+                const double dy = bump(o.bumps, i * step, k * step);
+                add(i * step, dy, k * step);
+                add(i * step, sy - dy, k * step);
             }
         }
         for (int j = 0; j <= ny; j++)
         {
             if (o.wallsAlongY)
             {
-                add(0.0, j * step, k * step);
-                add(sx, j * step, k * step);
+                const double dx = bump(o.bumps, j * step, k * step);
+                add(dx, j * step, k * step);
+                add(sx - dx, j * step, k * step);
             }
         }
     }
@@ -254,6 +268,61 @@ void test_walls_only_single_direction_rejected()
         thrown = true;
     }
     ASSERTMSG_(thrown, "Walls only with a single wall direction must be rejected");
+}
+
+void test_wall_deviation()
+{
+    const auto T = tiltPose(2.0, 30.0);
+
+    // Plumb planar walls (a building): only the noise of the normals
+    const auto   plain    = estimate_planar_normals(makeRoom(T));
+    const auto   estPlain = estimate_up_from_normals(plain);
+    const double devPlain = wall_deviation_deg(plain, estPlain.up);
+
+    // Rough walls and floor with bumps of a few cm (rock): the tilt is still
+    // recovered, and walls and floors agree, but the walls are far from plumb
+    RoomOptions rough;
+    rough.bumps           = 0.04;
+    const auto   rocky    = estimate_planar_normals(makeRoom(T, rough));
+    const auto   estRocky = estimate_up_from_normals(rocky);
+    const double devRocky = wall_deviation_deg(rocky, estRocky.up);
+
+    std::cout << "  walls off plumb: planar " << devPlain << " deg, rough " << devRocky
+              << " deg (rough tilt error "
+              << rotationAngleDeg(rotation_aligning_up_to_z(estRocky.up) + T)
+              << " deg, walls vs floors " << estRocky.walls_flats_angle_deg << " deg)\n";
+    ASSERT_LT_(devPlain, 0.5);
+    ASSERT_GT_(devRocky, 2.0);
+    ASSERT_(!estRocky.walls_contradict_flats);
+
+    // Invariant to a rotation of normals and up together, so the walls of
+    // several estimates can be pooled about +Z:
+    const auto                         R = rotation_aligning_up_to_z(estRocky.up);
+    std::vector<mrpt::math::TVector3D> rotated;
+    for (const auto& n : rocky)
+    {
+        rotated.push_back(R.rotateVector(n));
+    }
+    ASSERT_NEAR_(wall_deviation_deg(rotated, {0, 0, 1}), devRocky, 1e-6);
+
+    // No walls: NaN
+    RoomOptions noWalls;
+    noWalls.wallsAlongX = false;
+    noWalls.wallsAlongY = false;
+    ASSERT_(
+        std::isnan(wall_deviation_deg(estimate_planar_normals(makeRoom(T, noWalls)), {0, 0, 1})));
+
+    // A null up is an error
+    bool thrown = false;
+    try
+    {
+        [[maybe_unused]] const double d = wall_deviation_deg(plain, {0, 0, 0});
+    }
+    catch (const std::exception&)
+    {
+        thrown = true;
+    }
+    ASSERTMSG_(thrown, "A null up must be rejected");
 }
 
 void test_walls_flats_agreement()
@@ -760,6 +829,9 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 
         test_walls_flats_agreement();
         std::cout << "test_walls_flats_agreement: Success" << std::endl;
+
+        test_wall_deviation();
+        std::cout << "test_wall_deviation: Success" << std::endl;
 
         test_covariance_independent_normals();
         std::cout << "test_covariance_independent_normals: Success" << std::endl;

@@ -13,7 +13,8 @@
 */
 /**
  * @file   test-mp2p_sm_cli_level_walls_guard.cpp
- * @brief  sm-cli level-walls refuses scenes whose walls contradict their floors
+ * @brief  sm-cli level-walls refuses scenes whose walls contradict their floors,
+ *         or whose walls are rough surfaces rather than plumb planes
  */
 
 #include <mrpt/core/bits_math.h>
@@ -49,7 +50,24 @@ struct Corridor
 {
     bool   crossWalls = true;  // pilasters every 5 m: walls of a second direction
     double slopedUpTo = 0;  // the floor rises SLOPE deg from x=0 up to this x [m]
+    double bumps      = 0;  // amplitude [m] of smooth bumps on walls and floor (rock)
+    double leanDeg    = 0;  // the whole scene, walls and floor alike, pitched by this [deg]
 };
+
+// Displacement of a rough surface at in-plane coordinates (u, v): bumps of
+// about 1-2 m with slopes of a few degrees, like a rock face.
+double bump(double amplitude, double u, double v)
+{
+    const double k = mrpt::DEG2RAD(360.0);
+    return amplitude * (std::sin(k * u / 1.7 + 0.3) * std::sin(k * v / 1.3 + 1.1) +
+                        0.6 * std::sin(k * u / 0.9 + 2.0) * std::cos(k * v / 2.1));
+}
+
+// The pitch of the whole scene (a tunnel driven along a slope)
+mrpt::poses::CPose3D lean(const Corridor& c)
+{
+    return mrpt::poses::CPose3D(0, 0, 0, 0, mrpt::DEG2RAD(-c.leanDeg), 0);
+}
 
 double floorZ(const Corridor& c, double x)
 {
@@ -69,12 +87,13 @@ std::vector<mrpt::math::TPoint3D> corridor(const Corridor& c)
         const double zf = floorZ(c, x);
         for (int j = 0; j <= ny; j++)
         {
-            pts.emplace_back(x, j * STEP, zf);
+            pts.emplace_back(x, j * STEP, zf + bump(c.bumps, x, j * STEP));
         }
         for (int k = 1; k < nz; k++)
         {
-            pts.emplace_back(x, 0.0, zf + k * STEP);
-            pts.emplace_back(x, WIDTH, zf + k * STEP);
+            const double dy = bump(c.bumps, x, k * STEP);
+            pts.emplace_back(x, dy, zf + k * STEP);
+            pts.emplace_back(x, WIDTH - dy, zf + k * STEP);
         }
     }
     if (c.crossWalls)
@@ -86,11 +105,17 @@ std::vector<mrpt::math::TPoint3D> corridor(const Corridor& c)
             {
                 for (int k = 1; k < nz; k++)
                 {
-                    pts.emplace_back(x, y, zf + k * STEP);
-                    pts.emplace_back(x, WIDTH - y, zf + k * STEP);
+                    const double dx = bump(c.bumps, y, k * STEP);
+                    pts.emplace_back(x + dx, y, zf + k * STEP);
+                    pts.emplace_back(x + dx, WIDTH - y, zf + k * STEP);
                 }
             }
         }
+    }
+    const auto L = lean(c);
+    for (auto& p : pts)
+    {
+        p = L.composePoint(p);
     }
     return pts;
 }
@@ -102,9 +127,11 @@ void writeSimplemap(const std::string& f, const Corridor& c)
     mrpt::maps::CSimpleMap sm;
     for (int k = 0; k < static_cast<int>(LENGTH); k++)
     {
-        const double               x = 0.5 + k;
-        const mrpt::poses::CPose3D truth(x, 0.5 * WIDTH, floorZ(c, x) + 1.5, 0, 0, 0);
-        auto                       pc = mrpt::maps::CSimplePointsMap::Create();
+        const double x = 0.5 + k;
+        // Level attitude; the position follows the scene
+        const auto truth = mrpt::poses::CPose3D::FromTranslation(
+            lean(c).composePoint(mrpt::math::TPoint3D(x, 0.5 * WIDTH, floorZ(c, x) + 1.5)));
+        auto pc = mrpt::maps::CSimplePointsMap::Create();
         for (const auto& w : world)
         {
             const auto l = truth.inverseComposePoint(w);
@@ -127,12 +154,13 @@ void writeSimplemap(const std::string& f, const Corridor& c)
     ASSERT_(sm.saveToFile(f));
 }
 
-// Runs sm-cli level-walls, its stderr into `errFile`; returns the exit code,
-// or -1 if it did not exit normally (e.g. a crash)
-int run(const std::string& args, const std::string& errFile)
+// Runs sm-cli level-walls (or another verb), its stderr into `errFile`; returns
+// the exit code, or -1 if it did not exit normally (e.g. a crash)
+int run(
+    const std::string& args, const std::string& errFile, const std::string& verb = "level-walls")
 {
     const std::string cmd =
-        std::string("\"") + SM_CLI_PATH + "\" level-walls " + args + " 2> \"" + errFile + "\"";
+        std::string("\"") + SM_CLI_PATH + "\" " + verb + " " + args + " 2> \"" + errFile + "\"";
     std::cout << "Running: " << cmd << std::endl;
     const int status = std::system(cmd.c_str());
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
@@ -207,9 +235,27 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         expectLeveled(facade + out, err);
         expectLeveled(facade + out + " --piecewise 20", err);
 
-        // Invalid limit
+        // A rough tunnel along a 3 deg slope: rock walls and floor lean alike, so the
+        // walls confirm the floor, but they are far from plumb: refused in every mode,
+        // as no vertical reference. The planar corridors above pass the same check.
+        const std::string rough    = dir + "/rough.simplemap";
+        const std::string notPlumb = "off plumb (median), above --max-wall-deviation-deg";
+        writeSimplemap(rough, {true, 0.0, 0.05, 3.0});
+        expectRefused(rough + out, err, notPlumb);
+        expectRefused(rough + " --estimate-only --max-correction-deg 20", err, notPlumb);
+        expectRefused(rough + out + " --piecewise 20", err, notPlumb);
+        const std::string roughPlaces = dir + "/rough_places.simplemap";
+        ASSERT_EQUAL_(run(rough + " " + roughPlaces, err, "partition"), 0);
+        expectRefused(roughPlaces + out + " --by-submap", err, notPlumb);
+        // Without the check, the 3 deg lean of the scene is taken for a tilt of the map
+        expectLeveled(rough + out + " --max-wall-deviation-deg 0", err);
+
+        // Invalid limits
         expectRefused(
             level + out + " --max-walls-flats-deg -1", err, "--max-walls-flats-deg must be >= 0");
+        expectRefused(
+            level + out + " --max-wall-deviation-deg -1", err,
+            "--max-wall-deviation-deg must be >= 0");
 
         mrpt::system::deleteFilesInDirectory(dir, true);
         std::cout << "All tests passed.\n";

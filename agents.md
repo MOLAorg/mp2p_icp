@@ -125,6 +125,9 @@ of each keyframe's metadata, the smooth up field) and `level_by_place.h` (positi
 (signature updates with `keep_signatures`, warm-started cuts, an optional clear-cut test that flags
 parts as unclear instead of cutting paths in the open). Outputs must not depend on the thread
 count: parallel loops write only their own slots, and ties break by index.
+`sm-cli level-walls` (all modes) refuses, leaving the map untouched, when its references are not
+plumb walls and level floors: walls contradicting floors, or walls off plumb by their median
+(`wall_deviation_deg()`, `--max-wall-deviation-deg`: rock, tunnels, terrain lean with their floors).
 
 ## Python bindings (`mp2p_icp_core/python/`)
 
