@@ -57,6 +57,7 @@ struct cli_flags
     double      arg_cluster_size       = 2.0;
     double      arg_max_window_sigma   = 1.0;
     double      arg_max_walls_flats    = 2.0;
+    double      arg_max_wall_deviation = 1.8;
     std::string arg_windows_out;
     std::string arg_input_tum;
     std::string arg_output_tum;
@@ -154,6 +155,11 @@ struct cli_flags
             "level-walls: walls and floors, each on its own, more than this apart on up [deg] "
             "contradict each other (sloped floors, leaning walls): the whole map is then not "
             "leveled, and --piecewise refuses when 4 of 5 windows contradict; 0 disables");
+        cmd.add_option(
+            "--max-wall-deviation-deg", arg_max_wall_deviation,
+            "level-walls: refuse when the walls that set the correction are, by their median, "
+            "further than this from plumb [deg]: rough or curved natural surfaces (rock, tunnels, "
+            "terrain), not plumb planes; 0 disables");
         cmd.add_option(
             "--windows-out", arg_windows_out,
             "level-walls: write one row per time window (--windows or --piecewise) to this "

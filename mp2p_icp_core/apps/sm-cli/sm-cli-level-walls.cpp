@@ -388,6 +388,57 @@ void printEstimate(const mp2p_icp_filters::EstimateUpResult& est)
     }
 }
 
+// How far the walls are from plumb about `up` (their median) [deg], logged
+double printWallDeviation(
+    const std::vector<mrpt::math::TVector3D>& normals, const mrpt::math::TVector3D& up)
+{
+    const double d = mp2p_icp_filters::wall_deviation_deg(normals, up, estimateParams());
+    if (std::isfinite(d))
+    {
+        std::cout << mrpt::format("Walls off plumb: %.3f deg (median)\n", d);
+    }
+    return d;
+}
+
+// Appends the walls about `up` to `pooled`, rotated so that `up` becomes +Z:
+// the walls of several estimates, each about its own up, measured together.
+void poolWalls(
+    std::vector<mrpt::math::TVector3D>& pooled, const std::vector<mrpt::math::TVector3D>& normals,
+    const mrpt::math::TVector3D& up)
+{
+    const auto R = mp2p_icp_filters::rotation_aligning_up_to_z(up);
+    const auto u = up * (1.0 / up.norm());
+    for (const auto& n : normals)
+    {
+        if (std::abs(n.x * u.x + n.y * u.y + n.z * u.z) < cli->arg_wall_nz)
+        {
+            pooled.push_back(R.rotateVector(n));
+        }
+    }
+}
+
+// Rough or curved surfaces (rock, terrain) whose normals are near-horizontal
+// only on average: the walls that set the correction are, by their median,
+// further from plumb than --max-wall-deviation-deg. Such walls can lean with
+// the floors (a tunnel along a slope or a dipping layer), so agreeing with
+// them proves nothing. `what` names those walls.
+bool wallsNotPlumb(double deviationDeg, const char* what)
+{
+    if (!(cli->arg_max_wall_deviation > 0) || !std::isfinite(deviationDeg) ||
+        deviationDeg <= cli->arg_max_wall_deviation)
+    {
+        return false;
+    }
+    setConsoleErrorColor();
+    std::cerr << mrpt::format(
+        "Error: %s are %.2f deg off plumb (median), above --max-wall-deviation-deg %.2f: rough "
+        "or curved surfaces (rock, natural terrain), not plumb walls, so not a vertical "
+        "reference. Nothing was leveled.\n",
+        what, deviationDeg, cli->arg_max_wall_deviation);
+    setConsoleNormalColor();
+    return true;
+}
+
 // The estimate of one window of keyframes, also as a --windows-out row.
 struct WindowEstimate
 {
@@ -418,6 +469,7 @@ void estimateFromNormals(
     {
         w.est = mp2p_icp_filters::estimate_up_from_normals(normals, estimateParams(), &points);
         printEstimate(*w.est);
+        printWallDeviation(normals, w.est->up);
 
         const auto sigmas = w.est->up_sigmas_deg();
         // With --cluster-size 0 the sigmas are per-normal: not checked for reliability
@@ -469,7 +521,7 @@ void estimateInto(
 WindowEstimate estimateWindow(
     const mrpt::maps::CSimpleMap& sm, const mrpt::containers::yaml& pipeline,
     const std::optional<std::vector<double>>& times, size_t index, size_t count, size_t first,
-    size_t last)
+    size_t last, NormalsSet* gathered = nullptr)
 {
     WindowEstimate w;
     w.first = first;
@@ -487,7 +539,7 @@ WindowEstimate estimateWindow(
             ", t=[%.3f, %.3f] s", w.t0 - times->front(), w.t1 - times->front());
     }
     std::cout << "\n";
-    estimateInto(w, sm, pipeline, first, last);
+    estimateInto(w, sm, pipeline, first, last, gathered);
     return w;
 }
 
@@ -734,15 +786,18 @@ int levelPiecewise(
 
     std::vector<WindowEstimate>             windows;
     std::vector<mp2p_icp_filters::UpSample> samples;
+    std::vector<mrpt::math::TVector3D>      usedWalls;  // of usable windows, about +Z
     double                                  maxTilt = 0;
     for (size_t i = 0; i < ranges.size(); i++)
     {
-        auto w = estimateWindow(
-            sm, pipeline, times, i, ranges.size(), ranges[i].first, ranges[i].second);
+        NormalsSet normals;
+        auto       w = estimateWindow(
+                  sm, pipeline, times, i, ranges.size(), ranges[i].first, ranges[i].second, &normals);
         if (w.usable)
         {
             samples.push_back({0.5 * (w.t0 + w.t1), w.est->up});
             maxTilt = std::max(maxTilt, w.est->tilt_deg());
+            poolWalls(usedWalls, normals.normals, w.est->up);
         }
         windows.push_back(std::move(w));
     }
@@ -751,6 +806,17 @@ int levelPiecewise(
     if (slopedScene(windows, "windows"))
     {
         return 1;
+    }
+    if (const double dev =
+            mp2p_icp_filters::wall_deviation_deg(usedWalls, {0, 0, 1}, estimateParams());
+        std::isfinite(dev))
+    {
+        std::cout << mrpt::format(
+            "\nUsable windows: walls off plumb %.3f deg (median of %zu)\n", dev, usedWalls.size());
+        if (wallsNotPlumb(dev, "the walls of the usable windows"))
+        {
+            return 1;
+        }
     }
 
     ASSERTMSG_(!samples.empty(), "No time window had a usable up direction.");
@@ -987,10 +1053,11 @@ int levelBySubmap(
     const auto                                             groups = part.submap_keyframes();
     std::vector<WindowEstimate>                            submaps;
     std::vector<std::optional<mp2p_icp_filters::SubmapUp>> ups(groups.size());
-    std::vector<WindowEstimate> original;  // walls and floors, for the scene rule
-    std::vector<size_t>         weights;  // keyframes of each submap
-    size_t                      used    = 0;
-    double                      maxTilt = 0;
+    std::vector<WindowEstimate>        original;  // walls and floors, for the scene rule
+    std::vector<size_t>                weights;  // keyframes of each submap
+    std::vector<mrpt::math::TVector3D> usedWalls;  // of used submaps, about +Z
+    size_t                             used    = 0;
+    double                             maxTilt = 0;
     for (size_t s = 0; s < groups.size(); s++)
     {
         const auto&    g = groups[s];
@@ -1034,6 +1101,7 @@ int levelBySubmap(
                     "The walls contradict the floors: walls alone, tilt %.3f deg, sigma %.3f / "
                     "%.3f deg\n",
                     est->tilt_deg(), est->up_sigmas_deg()[0], est->up_sigmas_deg()[1]);
+                printWallDeviation(normals.normals, est->up);
             }
             catch (const std::exception&)
             {
@@ -1062,6 +1130,7 @@ int levelBySubmap(
             w.usable = true;
             maxTilt  = std::max(maxTilt, est->tilt_deg());
             used++;
+            poolWalls(usedWalls, normals.normals, est->up);
         }
         w.est = est;  // what was used, for --windows-out
         submaps.push_back(std::move(w));
@@ -1071,6 +1140,17 @@ int levelBySubmap(
     if (slopedScene(original, "keyframes in submaps", &weights))
     {
         return 1;
+    }
+    if (const double dev =
+            mp2p_icp_filters::wall_deviation_deg(usedWalls, {0, 0, 1}, estimateParams());
+        std::isfinite(dev))
+    {
+        std::cout << mrpt::format(
+            "\nUsed submaps: walls off plumb %.3f deg (median of %zu)\n", dev, usedWalls.size());
+        if (wallsNotPlumb(dev, "the walls of the used submaps"))
+        {
+            return 1;
+        }
     }
     if (maxTilt > cli->arg_max_correction_deg)
     {
@@ -1298,6 +1378,10 @@ int commandLevelWalls()
     ASSERTMSG_(
         cli->arg_max_walls_flats >= 0,
         mrpt::format("--max-walls-flats-deg must be >= 0 (got %g)", cli->arg_max_walls_flats));
+    ASSERTMSG_(
+        cli->arg_max_wall_deviation >= 0,
+        mrpt::format(
+            "--max-wall-deviation-deg must be >= 0 (got %g)", cli->arg_max_wall_deviation));
 
     // Checked before the map is loaded, so a typo fails at once:
     ASSERTMSG_(
@@ -1391,6 +1475,7 @@ int commandLevelWalls()
 
     const auto est = mp2p_icp_filters::estimate_up_from_normals(normals, estimateParams(), &points);
     printEstimate(est);
+    const double wallDeviation = printWallDeviation(normals, est.up);
 
     const auto R = mp2p_icp_filters::rotation_aligning_up_to_z(est.up);
     std::cout << "Rotation    : " << tfString(R) << "  (sm-cli tf " << inFile << " OUT.simplemap \""
@@ -1442,6 +1527,11 @@ int commandLevelWalls()
         std::cerr << "Error: the walls contradict the floors (--max-walls-flats-deg): sloped "
                      "floors or leaning walls, not a vertical reference. Nothing was leveled.\n";
         setConsoleNormalColor();
+        return 1;
+    }
+    if (wallsNotPlumb(wallDeviation, "the walls"))
+    {
+        // Also with --estimate-only, as above
         return 1;
     }
     if (const double th = minSignificance(false); th > 0)
@@ -1517,6 +1607,7 @@ int printCommandsLevelWalls(bool showErrorMsg)
         [--cluster-size 2.0]                # cells grouping normals for the sigmas [m]
         [--max-window-sigma-deg 1.0]        # --piecewise skips less certain windows
         [--max-walls-flats-deg 2.0]         # refuse when walls contradict floors
+        [--max-wall-deviation-deg 1.8]      # refuse walls that are not plumb planes
         [--windows-out <file.txt>]          # one row per window, machine readable
         [--input-tum <in.tum> --output-tum <out.tum>]  # level a dense path too
 
@@ -1567,6 +1658,17 @@ whole-map command then refuses to level (and exits with an error, also with
 happens in four or more of every five windows (submaps) with an estimate.
 Windows whose walls alone do not give up (one wall direction) are reported
 but never refused.
+
+Walls must be plumb planes, not only agree with the floors: rough or curved
+natural surfaces (rock faces, tunnels, terrain) have normals that are
+near-horizontal only on average, and can lean with the floors (a tunnel
+along a slope or a dipping rock layer). Each estimate reports how far its
+walls are off plumb (the median angle of the wall normals from horizontal);
+plumb walls stay near the noise of the normals, about 1 deg, rock is at 2
+deg or more. When the walls that set the correction (the whole map, the
+usable windows or the used submaps, pooled) are off plumb by more than
+--max-wall-deviation-deg, nothing is leveled and the command exits with an
+error, also with --estimate-only. 0 disables the check.
 
 --input-tum levels a trajectory (e.g. the dense path of the run, in the same
 clock as the keyframes) with the same correction as the keyframes, into

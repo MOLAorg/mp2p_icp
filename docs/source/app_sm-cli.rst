@@ -125,6 +125,7 @@ attitude of a LiDAR-inertial run, estimated from a short accelerometer average.
         [--cluster-size 2.0]                # cells grouping normals for the sigmas [m]
         [--max-window-sigma-deg 1.0]        # --piecewise skips less certain windows
         [--max-walls-flats-deg 2.0]         # refuse when walls contradict floors
+        [--max-wall-deviation-deg 1.8]      # refuse walls that are not plumb planes
         [--windows-out <file.txt>]          # one row per window, machine readable
         [--input-tum <in.tum> --output-tum <out.tum>]  # level a dense path too
 
@@ -211,6 +212,18 @@ level with all usable windows as before. Windows whose walls alone do not give :
 walls) can neither confirm nor contradict their floors: they are reported, never refused. On 30 s windows of
 college and campus recordings the walls contradicted the floors in 0-45 % of the windows (sloped lawns and streets);
 on an open quarry, in 9 of 9.
+
+Walls must also be plumb planes, not only agree with the floors. Rough or curved natural surfaces (rock faces,
+tunnels, terrain) have normals that are near-horizontal only on average, and they can lean with the floors: a
+tunnel driven along a slope or along a dipping rock layer tilts its floor and its faces alike, which no check of
+walls against floors can see. Each estimate reports how far its walls are off plumb: the median angle between the
+wall normals and the plane perpendicular to :math:`u` (``wall_deviation_deg()``). Plumb walls stay near the noise of
+the normals plus any bending of the map, about 1 deg on buildings; rock faces give 2 deg or more. When the walls
+that set the correction are further off plumb than ``--max-wall-deviation-deg`` (default 1.8; 0 disables it),
+nothing is leveled and the command exits with an error, also with ``--estimate-only``. Those walls are the whole
+map's, or those of the usable windows (``--piecewise``) or of the used submaps (``--by-submap``), pooled, each
+about its own :math:`u`. On recordings of buildings (colleges, campuses, offices, stairwells) the used submaps were
+0.7-1.5 deg off plumb; on underground mine drifts and an open quarry, 2.1 deg or more.
 
 ``--walls-only`` drops floors and ceilings from the estimate (they are not a vertical reference where a floor
 slopes, e.g. a ramp), so walls with at least two directions are needed. Each estimate also reports the standard

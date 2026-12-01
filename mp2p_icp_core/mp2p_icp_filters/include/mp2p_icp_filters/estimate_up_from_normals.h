@@ -212,6 +212,25 @@ struct EstimateUpResult
     const std::vector<mrpt::math::TVector3D>& normals, const EstimateUpParams& params = {},
     const std::vector<mrpt::math::TPoint3Df>* points = nullptr);
 
+/** How far the walls are from plumb about `up`: the median angle [deg]
+ *  between the wall normals (|n.up| < EstimateUpParams::wall_nz) and the
+ *  plane perpendicular to `up`, i.e. the typical residual of the walls in
+ *  estimate_up_from_normals() when `up` is its estimate.
+ *
+ *  Plumb planar walls keep it at the noise of the normals plus any bending
+ *  of the map (about 1 deg on buildings); rough or curved natural surfaces
+ *  (rock faces, tunnels, terrain), whose normals are near-horizontal only
+ *  on average, spread it to 2 deg or more. Such surfaces are no vertical
+ *  reference even when they agree with the floors: a tunnel driven along a
+ *  slope, or along a dipping rock layer, leans its floor and its faces
+ *  alike, which no check of walls against floors can see.
+ *
+ *  NaN if fewer than EstimateUpParams::min_population normals are walls.
+ */
+[[nodiscard]] double wall_deviation_deg(
+    const std::vector<mrpt::math::TVector3D>& normals, const mrpt::math::TVector3D& up,
+    const EstimateUpParams& params = {});
+
 /** Returns the minimal rotation R (as a pose with zero translation) such that
  *  R * up = +Z. Its rotation axis is horizontal, so the map heading is kept.
  */
@@ -256,3 +275,6 @@ struct UpSample
 /** Feature macro: EstimateUpResult::walls_flats_angle_deg,
  *  references_disagree and walls_contradict_flats are available */
 #define MP2P_ICP_HAS_UP_REFERENCES_CHECK 1
+
+/** Feature macro: wall_deviation_deg() is available */
+#define MP2P_ICP_HAS_WALL_DEVIATION 1
