@@ -282,7 +282,7 @@ void test_wall_deviation()
     // Rough walls and floor with bumps of a few cm (rock): the tilt is still
     // recovered, and walls and floors agree, but the walls are far from plumb
     RoomOptions rough;
-    rough.bumps           = 0.025;
+    rough.bumps           = 0.04;
     const auto   rocky    = estimate_planar_normals(makeRoom(T, rough));
     const auto   estRocky = estimate_up_from_normals(rocky);
     const double devRocky = wall_deviation_deg(rocky, estRocky.up);

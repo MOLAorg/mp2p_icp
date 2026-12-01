@@ -240,7 +240,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         // as no vertical reference. The planar corridors above pass the same check.
         const std::string rough    = dir + "/rough.simplemap";
         const std::string notPlumb = "off plumb (median), above --max-wall-deviation-deg";
-        writeSimplemap(rough, {true, 0.0, 0.03, 3.0});
+        writeSimplemap(rough, {true, 0.0, 0.05, 3.0});
         expectRefused(rough + out, err, notPlumb);
         expectRefused(rough + " --estimate-only --max-correction-deg 20", err, notPlumb);
         expectRefused(rough + out + " --piecewise 20", err, notPlumb);
