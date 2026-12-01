@@ -41,6 +41,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -912,16 +913,24 @@ int levelPiecewise(
 }
 
 // Up of a whole simple-map, as plain level-walls estimates it. Nullopt if it
-// cannot be estimated.
+// cannot be estimated. `wallDeviation`, if given, receives how far its walls
+// are off plumb (wall_deviation_deg()).
 std::optional<mp2p_icp_filters::EstimateUpResult> wholeMapEstimate(
-    const mrpt::maps::CSimpleMap& sm, const mrpt::containers::yaml& pipeline)
+    const mrpt::maps::CSimpleMap& sm, const mrpt::containers::yaml& pipeline,
+    double* wallDeviation = nullptr)
 {
     try
     {
         const auto                         pc = buildAnalysisCloud(sm, pipeline, 0, sm.size() - 1);
         std::vector<mrpt::math::TPoint3Df> points;
         const auto                         normals = normalsFromCloud(*pc, &points);
-        return mp2p_icp_filters::estimate_up_from_normals(normals, estimateParams(), &points);
+        auto est = mp2p_icp_filters::estimate_up_from_normals(normals, estimateParams(), &points);
+        if (wallDeviation)
+        {
+            *wallDeviation =
+                mp2p_icp_filters::wall_deviation_deg(normals, est.up, estimateParams());
+        }
+        return est;
     }
     catch (const std::exception& e)
     {
@@ -1195,14 +1204,23 @@ int levelBySubmap(
     // neighbors': where no submap tells otherwise, the result tends to the
     // whole map's, instead of a few submaps setting it for all of the map.
     std::cout << "\nWhole map:\n";
-    const double tWhole0 = mrpt::Clock::nowDouble();
-    const auto   whole   = wholeMapEstimate(sm, pipeline);
-    const double tWhole  = mrpt::Clock::nowDouble() - tWhole0;
+    const double tWhole0            = mrpt::Clock::nowDouble();
+    double       wholeWallDeviation = std::numeric_limits<double>::quiet_NaN();
+    const auto   whole              = wholeMapEstimate(sm, pipeline, &wholeWallDeviation);
+    const double tWhole             = mrpt::Clock::nowDouble() - tWhole0;
     if (whole)
     {
         printEstimate(*whole);
+        if (std::isfinite(wholeWallDeviation))
+        {
+            std::cout << mrpt::format("Walls off plumb: %.3f deg (median)\n", wholeWallDeviation);
+        }
     }
-    const bool        wholeIsReference = whole && !whole->walls_contradict_flats;
+    // Walls off plumb (rock, terrain) are no reference for the other submaps either
+    const bool wholeNotPlumb = cli->arg_max_wall_deviation > 0 &&
+                               std::isfinite(wholeWallDeviation) &&
+                               wholeWallDeviation > cli->arg_max_wall_deviation;
+    const bool        wholeIsReference = whole && !whole->walls_contradict_flats && !wholeNotPlumb;
     std::vector<bool> fromWholeMap(groups.size(), false);
     if (wholeIsReference && used < groups.size())
     {
@@ -1230,8 +1248,12 @@ int levelBySubmap(
     }
     else if (!wholeIsReference)
     {
-        std::cout << "The whole map gives no vertical reference: submaps without a usable up "
-                     "follow their neighbors.\n";
+        std::cout << "The whole map gives no vertical reference";
+        if (wholeNotPlumb)
+        {
+            std::cout << " (its walls are off plumb beyond --max-wall-deviation-deg)";
+        }
+        std::cout << ": submaps without a usable up follow their neighbors.\n";
     }
 
     std::vector<mrpt::poses::CPose3D> poses;

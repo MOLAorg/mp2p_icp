@@ -222,7 +222,8 @@ the normals plus any bending of the map, about 1 deg on buildings; rock faces gi
 that set the correction are further off plumb than ``--max-wall-deviation-deg`` (default 1.8; 0 disables it),
 nothing is leveled and the command exits with an error, also with ``--estimate-only``. Those walls are the whole
 map's, or those of the usable windows (``--piecewise``) or of the used submaps (``--by-submap``), pooled, each
-about its own :math:`u`. On recordings of buildings (colleges, campuses, offices, stairwells) the used submaps were
+about its own :math:`u`. With ``--by-submap``, a whole map whose walls are off plumb is not a reference for the
+submaps without a usable estimate either (they follow their neighbors, as when its walls contradict its floors). On recordings of buildings (colleges, campuses, offices, stairwells) the used submaps were
 0.7-1.5 deg off plumb; on underground mine drifts and an open quarry, 2.1 deg or more.
 
 ``--walls-only`` drops floors and ceilings from the estimate (they are not a vertical reference where a floor
