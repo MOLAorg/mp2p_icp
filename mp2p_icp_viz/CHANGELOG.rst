@@ -2,6 +2,11 @@
 Changelog for package mp2p_icp_viz
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* mm-viewer: new point density projection view (2D histogram of the points over a plane, for side views and sections, with PNG export); requires mrpt_imgui >= 3.6.1 (`#173 <https://github.com/MOLAorg/mp2p_icp/issues/173>`_)
+* Contributors: Jose Luis Blanco-Claraco
+
 3.2.1 (2026-11-22)
 ------------------
 * mm-render: leave height outliers out of the colormap range (--colormap-outliers, 0.5% by default).

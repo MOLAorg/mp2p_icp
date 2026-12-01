@@ -2,6 +2,21 @@
 Changelog for package mp2p_icp_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* New large-plane segmentation for point clouds and maps: segment_planes() and FilterPlaneSegmentation (per-point plane ids, plane and non-plane output layers, planes appended to metric_map_t::planes) (`#165 <https://github.com/MOLAorg/mp2p_icp/issues/165>`_)
+* New FilterBeamCorrection: per-beam LiDAR intrinsic corrections (elevation, azimuth, range; optional range scale and beam origin offsets), from an inline table or a calibration YAML file (`#166 <https://github.com/MOLAorg/mp2p_icp/issues/166>`_)
+* estimate_up_from_normals(): walls-only mode (flats_weight), a robust covariance of the up estimate (up_cov, up_sigmas_deg()) and a check of the walls against the floors (walls_contradict_flats); observability is now checked on every iteration (`#167 <https://github.com/MOLAorg/mp2p_icp/issues/167>`_, `#168 <https://github.com/MOLAorg/mp2p_icp/issues/168>`_)
+* New interpolate_up() and level_poses_from_up(), to level a trajectory from up samples over time (`#167 <https://github.com/MOLAorg/mp2p_icp/issues/167>`_)
+* sm-cli level-walls: --piecewise leveling by time windows, --walls-only, --windows-out, and --max-walls-flats-deg to refuse maps whose walls contradict the floors (`#167 <https://github.com/MOLAorg/mp2p_icp/issues/167>`_, `#168 <https://github.com/MOLAorg/mp2p_icp/issues/168>`_)
+* sm-cli level-walls: --input-tum/--output-tum level a dense trajectory with the same correction as the keyframes (`#169 <https://github.com/MOLAorg/mp2p_icp/issues/169>`_)
+* New simple-map partitions by shared content (normalized-cut graph partition over a keyframe overlap graph) and leveling by place: sm-cli partition and sm-cli level-walls --by-submap (`#170 <https://github.com/MOLAorg/mp2p_icp/issues/170>`_, `#171 <https://github.com/MOLAorg/mp2p_icp/issues/171>`_, `#172 <https://github.com/MOLAorg/mp2p_icp/issues/172>`_)
+* Partitions for live maps: signature updates in the overlap graph, public keyframe signature functions, warm-started spectral cuts, an optional clear-cut test, and stable submap ids and flags (`#174 <https://github.com/MOLAorg/mp2p_icp/issues/174>`_)
+* New keyframe metadata helpers (keyframe_metadata.h) to read and write per-keyframe metadata stored in simple-maps; sm-cli partition stores the place of each keyframe there (`#174 <https://github.com/MOLAorg/mp2p_icp/issues/174>`_)
+* Python load_plugins(): keep loaded plugins mapped until exit, which avoids a crash at exit with some MRPT versions.
+* Removed the remaining MRPT 2.x code paths and the nanoflann < 1.5 fallback (`#175 <https://github.com/MOLAorg/mp2p_icp/issues/175>`_)
+* Contributors: Jose Luis Blanco-Claraco
+
 3.2.1 (2026-11-22)
 ------------------
 * ICP results: new measurement_information field, the pairing Hessian as the solver saw it, without priors (Results serialization v2).
