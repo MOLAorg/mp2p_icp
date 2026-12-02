@@ -41,6 +41,7 @@ set(LIB_SRCS
   src/Solver_Horn.cpp
   src/Solver_OLAE.cpp
   src/Solver.cpp
+  src/tangent_jacobians.h
   src/visit_correspondences.h
   src/WeightParameters.cpp
   #

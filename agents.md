@@ -80,8 +80,10 @@ is in the `CPose3DPDFGaussian` layout `[x y z yaw pitch roll]`, translation in t
 frame. The solvers linearize in the right SE(3) tangent `pose·exp([rho, omega])`, and the
 GN `prior` information is applied in that tangent of the prior mean. Convert between the
 two only with the helpers in `covariance.h`. Guarded by `test-mp2p_covariance_conventions`.
-`InverseHessian` is analytic (closed-form tangent Jacobians, shared with `Censi3D`) and must
-match `InverseHessianNumeric`, its finite-difference reference: `test-mp2p_covariance_analytic`.
+`InverseHessian` is analytic (closed-form tangent Jacobians in `src/tangent_jacobians.h`,
+shared with `Censi3D` and the GN solver) and must match `InverseHessianNumeric`, its
+finite-difference reference: `test-mp2p_covariance_analytic`. The GN solver's normal equations
+must match the generic `3x12 * jacob_dDexpe_de()` product: `test-mp2p_gn_tangent_jacobians`.
 
 ## Filter pipeline
 
