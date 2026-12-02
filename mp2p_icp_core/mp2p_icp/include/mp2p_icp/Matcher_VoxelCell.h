@@ -66,6 +66,12 @@ namespace mp2p_icp
  * measures the part of the scan that can be judged: a young map is not taken
  * for a bad registration, while a scan landing outside the map still is.
  *
+ * Diagnostics: if the environment variable `MP2P_ICP_VOXELCELL_FILE` names a
+ * writable file, one line per call is appended with the pairing counts (own
+ * cell, neighbor, immature, outside the map), the plane/Gaussian split, and
+ * the information and Mahalanobis distances of the pairings. Off by default;
+ * it does not change the pairings.
+ *
  * \ingroup mp2p_icp_grp
  */
 class Matcher_VoxelCell : public Matcher
@@ -158,7 +164,7 @@ class Matcher_VoxelCell : public Matcher
     /** Pairs each entity with the map and appends the pairings to `out`. */
     void pair_entities(
         const NearestCellCapable& map, const std::vector<ScanEntity>& entities,
-        const mrpt::poses::CPose3D& localPose, Pairings& out) const;
+        const mrpt::poses::CPose3D& localPose, uint32_t icpIteration, Pairings& out) const;
 };
 
 }  // namespace mp2p_icp

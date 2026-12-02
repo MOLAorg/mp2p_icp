@@ -132,8 +132,9 @@ class TestCellMap : public mrpt::maps::CSimplePointsMap, public mp2p_icp::Neares
                     const float d = (it->second.mean - p).sqrNorm();
                     if (d <= bestD)
                     {
-                        bestD  = d;
-                        q.cell = &it->second;
+                        bestD           = d;
+                        q.cell          = &it->second;
+                        q.from_neighbor = true;
                     }
                 }
             }

@@ -92,7 +92,8 @@ GN solver and its kernel take them unchanged. `scan_side` is an explicit mode, c
 local layer. All scan sides share `pair_information()`: plane `n n^T/(l0+s^2+n^T S n)+dI`, Gaussian
 `(C+s^2 I+S)^-1+dI`; S=0 is CIO-LIO's residual. Guarded by `test-mp2p_matcher_voxel_cell`.
 Scan sides: `points` (S=0); `point_covs` (per-point `cov_*` fields from
-`FilterPointCovariances`, metric k-NN covariances).
+`FilterPointCovariances`, metric k-NN covariances). Optional per-call diagnostics:
+`MP2P_ICP_VOXELCELL_FILE`.
 
 ## Filter pipeline
 

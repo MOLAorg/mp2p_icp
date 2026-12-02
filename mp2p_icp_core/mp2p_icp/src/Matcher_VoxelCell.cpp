@@ -20,11 +20,16 @@
 
 #include <mp2p_icp/Matcher_VoxelCell.h>
 #include <mrpt/containers/yaml.h>
+#include <mrpt/core/bits_math.h>
 #include <mrpt/maps/CPointsMap.h>
 
 #include <Eigen/Dense>
 #include <array>
+#include <atomic>
 #include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <memory>
 
 #if defined(MP2P_HAS_TBB)
 #include <tbb/blocked_range.h>
@@ -50,6 +55,43 @@ Eigen::Matrix3d symFromUpper(const float* c)
     m(2, 0) = m(0, 2);
     m(2, 1) = m(1, 2);
     return m;
+}
+
+/** Optional per-call diagnostics, see the class docs. Not meant for parallel
+ *  ICP runs in one process. */
+std::ostream* voxelCellStream()
+{
+    static std::unique_ptr<std::ofstream> s_file = []() -> std::unique_ptr<std::ofstream>
+    {
+        const char* path = ::getenv("MP2P_ICP_VOXELCELL_FILE");
+        if (!path || !path[0])
+        {
+            return {};
+        }
+        auto f = std::make_unique<std::ofstream>(path, std::ios::out | std::ios::app);
+        if (!f->is_open())
+        {
+            return {};
+        }
+        *f << "# call\ticp_iter\tentities\tpaired\town\tneighbor\timmature\toutside\tgated"
+              "\tplane\tgauss\tmed_plane_sigma_mm\tmed_mahal\tin_2.449\tin_3\tgm_w_2.449"
+              "\tgm_w_3\tscale\n";
+        return f;
+    }();
+    return s_file ? s_file.get() : nullptr;
+}
+
+std::atomic<uint64_t> voxelCellCallCounter{0};
+
+double median(std::vector<double>& v)
+{
+    if (v.empty())
+    {
+        return 0;
+    }
+    const auto mid = v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2);
+    std::nth_element(v.begin(), mid, v.end());
+    return *mid;
 }
 
 Matcher_VoxelCell::ScanSide parseScanSide(const std::string& s)
@@ -179,8 +221,10 @@ void Matcher_VoxelCell::collect_scan_entities(
 
 void Matcher_VoxelCell::pair_entities(
     const NearestCellCapable& map, const std::vector<ScanEntity>& entities,
-    const mrpt::poses::CPose3D& localPose, Pairings& out) const
+    const mrpt::poses::CPose3D& localPose, uint32_t icpIteration, Pairings& out) const
 {
+    std::ostream* dbg = voxelCellStream();
+
     const size_t N = entities.size();
 
     const Eigen::Matrix3d R          = localPose.getRotationMatrix().asEigen();
@@ -193,6 +237,11 @@ void Matcher_VoxelCell::pair_entities(
     std::vector<uint8_t>               valid(N, 0);
     std::vector<uint8_t>               immature(N, 0);
 
+    // Diagnostics only: 0 none, 1 own cell, 2 neighbor, 3 outside, 4 gated.
+    std::vector<uint8_t> dbgKind(dbg ? N : 0, 0);
+    std::vector<float>   dbgMahal2(dbg ? N : 0, 0);
+    std::vector<float>   dbgPlaneVar(dbg ? N : 0, -1);
+
     auto lambdaPair = [&](size_t i)
     {
         const ScanEntity&           e = entities[i];
@@ -203,6 +252,10 @@ void Matcher_VoxelCell::pair_entities(
         if (!cell)
         {
             immature[i] = q.supported ? 1 : 0;
+            if (dbg && !q.supported)
+            {
+                dbgKind[i] = 3;
+            }
             return;
         }
 
@@ -214,11 +267,27 @@ void Matcher_VoxelCell::pair_entities(
 
         const auto info = pair_information(*cell, S, residual_sigma, information_floor);
 
+        if (dbg)
+        {
+            const Eigen::Vector3d r(g.x - cell->mean.x, g.y - cell->mean.y, g.z - cell->mean.z);
+            dbgMahal2[i] = static_cast<float>(r.dot(info.asEigen() * r));
+            dbgKind[i]   = q.from_neighbor ? 2 : 1;
+            if (cell->model == CellModel::Plane)
+            {
+                const Eigen::Vector3d n(cell->normal.x, cell->normal.y, cell->normal.z);
+                dbgPlaneVar[i] = static_cast<float>(1.0 / n.dot(info.asEigen() * n));
+            }
+        }
+
         if (checkMahal)
         {
             const Eigen::Vector3d r(g.x - cell->mean.x, g.y - cell->mean.y, g.z - cell->mean.z);
             if (r.dot(info.asEigen() * r) > maxMahal2)
             {
+                if (dbg)
+                {
+                    dbgKind[i] = 4;
+                }
                 return;
             }
         }
@@ -277,12 +346,51 @@ void Matcher_VoxelCell::pair_entities(
     // failed: they are left out of the paired ratio, so a young map is not
     // mistaken for a bad registration.
     out.potential_pairings += N - nImmature;
+
+    if (dbg)
+    {
+        std::array<size_t, 5> kinds{};
+        size_t                nPlane = 0;
+        std::vector<double>   planeSigma;
+        std::vector<double>   mahal;
+        double                in2 = 0;
+        double                in3 = 0;
+        double                w2  = 0;
+        double                w3  = 0;
+        const double          c2  = 2.449489742783178 * 2.449489742783178;
+        const double          c3  = 9.0;
+        for (size_t i = 0; i < N; i++)
+        {
+            kinds[dbgKind[i]]++;
+            if (!valid[i])
+            {
+                continue;
+            }
+            const double m2 = dbgMahal2[i];
+            mahal.push_back(std::sqrt(m2));
+            in2 += m2 <= c2 ? 1 : 0;
+            in3 += m2 <= c3 ? 1 : 0;
+            w2 += mrpt::square(c2 / (c2 + m2));
+            w3 += mrpt::square(c3 / (c3 + m2));
+            if (dbgPlaneVar[i] > 0)
+            {
+                nPlane++;
+                planeSigma.push_back(1e3 * std::sqrt(dbgPlaneVar[i]));
+            }
+        }
+        const double np = nPaired > 0 ? static_cast<double>(nPaired) : 1.0;
+        *dbg << voxelCellCallCounter++ << '\t' << icpIteration << '\t' << N << '\t' << nPaired
+             << '\t' << kinds[1] << '\t' << kinds[2] << '\t' << nImmature << '\t' << kinds[3]
+             << '\t' << kinds[4] << '\t' << nPlane << '\t' << (nPaired - nPlane) << '\t'
+             << median(planeSigma) << '\t' << median(mahal) << '\t' << in2 / np << '\t' << in3 / np
+             << '\t' << w2 / np << '\t' << w3 / np << '\t' << scale << '\n';
+    }
 }
 
 bool Matcher_VoxelCell::impl_match(
     const metric_map_t& pcGlobal, const metric_map_t& pcLocal,
-    const mrpt::poses::CPose3D& localPose, [[maybe_unused]] const MatchContext& mc,
-    [[maybe_unused]] MatchState& ms, Pairings& out) const
+    const mrpt::poses::CPose3D& localPose, const MatchContext& mc, [[maybe_unused]] MatchState& ms,
+    Pairings& out) const
 {
     MRPT_START
 
@@ -317,7 +425,7 @@ bool Matcher_VoxelCell::impl_match(
         }
 
         collect_scan_entities(*itLocal->second, localLayerName, entities);
-        pair_entities(*map, entities, localPose, out);
+        pair_entities(*map, entities, localPose, mc.icpIteration, out);
     }
 
     return true;

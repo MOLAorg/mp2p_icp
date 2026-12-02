@@ -92,6 +92,9 @@ class NearestCellCapable
          *  means the query fell on a part of the map that is not mature yet;
          *  no support means it fell outside the map. */
         bool supported = false;
+
+        /** Whether `cell` is a neighbor of the query's own cell. */
+        bool from_neighbor = false;
     };
 
     /** Looks up the active cell containing `p_global` (map frame).
