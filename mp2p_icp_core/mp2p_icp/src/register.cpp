@@ -29,6 +29,7 @@
 #include <mp2p_icp/Matcher_Points_DistanceThreshold.h>
 #include <mp2p_icp/Matcher_Points_InlierRatio.h>
 #include <mp2p_icp/Matcher_Points_KnnPlane.h>
+#include <mp2p_icp/Matcher_VoxelCell.h>
 #include <mp2p_icp/Parameters.h>
 #include <mp2p_icp/QualityEvaluator_PairedRatio.h>
 #include <mp2p_icp/QualityEvaluator_RangeImageSimilarity.h>
@@ -58,6 +59,7 @@ MRPT_INITIALIZER(register_mp2p_icp)
     registerClass(CLASS_ID(mp2p_icp::Matcher));
     registerClass(CLASS_ID(mp2p_icp::Matcher_Adaptive));
     registerClass(CLASS_ID(mp2p_icp::Matcher_Cov2Cov));
+    registerClass(CLASS_ID(mp2p_icp::Matcher_VoxelCell));
     registerClass(CLASS_ID(mp2p_icp::Matcher_NDT_Blend));
     registerClass(CLASS_ID(mp2p_icp::Matcher_Point2Line));
     registerClass(CLASS_ID(mp2p_icp::Matcher_Point2Plane));

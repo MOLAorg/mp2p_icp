@@ -16,6 +16,7 @@ set(LIB_SRCS
   src/LogRecord.cpp
   src/Matcher_Adaptive.cpp
   src/Matcher_Cov2Cov.cpp
+  src/Matcher_VoxelCell.cpp
   src/Matcher_Point2Line.cpp
   src/Matcher_NDT_Blend.cpp
   src/Matcher_Point2Plane.cpp
@@ -56,6 +57,7 @@ set(LIB_PUBLIC_HDRS
   include/mp2p_icp/LogRecord.h
   include/mp2p_icp/Matcher_Adaptive.h
   include/mp2p_icp/Matcher_Cov2Cov.h
+  include/mp2p_icp/Matcher_VoxelCell.h
   include/mp2p_icp/Matcher_Point2Line.h
   include/mp2p_icp/Matcher_NDT_Blend.h
   include/mp2p_icp/Matcher_Point2Plane.h

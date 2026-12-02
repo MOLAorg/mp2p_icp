@@ -1,0 +1,450 @@
+/*               _
+ _ __ ___   ___ | | __ _
+| '_ ` _ \ / _ \| |/ _` | Modular Optimization framework for
+| | | | | | (_) | | (_| | Localization and mApping (MOLA)
+|_| |_| |_|\___/|_|\__,_| https://github.com/MOLAorg/mola
+
+ A repertory of multi primitive-to-primitive (MP2P) ICP algorithms
+ and map building tools. mp2p_icp is part of MOLA.
+
+ Copyright (C) 2018-2026 Jose Luis Blanco, University of Almeria,
+                         and individual contributors.
+ SPDX-License-Identifier: BSD-3-Clause
+*/
+
+/**
+ * @file   test-mp2p_matcher_voxel_cell.cpp
+ * @brief  Unit tests for Matcher_VoxelCell
+ * @author Jose Luis Blanco Claraco
+ * @date   Dec 2, 2026
+ */
+
+#include <mp2p_icp/Matcher_VoxelCell.h>
+#include <mp2p_icp/NearestCellCapable.h>
+#include <mp2p_icp/OptimalTF_Result.h>
+#include <mp2p_icp/metricmap.h>
+#include <mp2p_icp/optimal_tf_gauss_newton.h>
+#include <mrpt/containers/yaml.h>
+#include <mrpt/maps/CSimplePointsMap.h>
+#include <mrpt/poses/CPose3D.h>
+
+#include <Eigen/Dense>
+#include <cmath>
+#include <iostream>
+#include <map>
+#include <tuple>
+
+namespace
+{
+constexpr float  CELL         = 0.5f;
+constexpr double SIGMA        = 0.01;
+constexpr double DELTA        = 1e-3;
+constexpr double TOL_RELATIVE = 1e-5;
+
+using CellRef = mp2p_icp::NearestCellCapable::CellRef;
+
+/** A stand-in for a statistics map: cells are stated exactly, not fitted. */
+class TestCellMap : public mrpt::maps::CSimplePointsMap, public mp2p_icp::NearestCellCapable
+{
+   public:
+    using key_t = std::tuple<int, int, int>;
+
+    std::map<key_t, CellRef> cells;
+
+    static key_t keyOf(const mrpt::math::TPoint3Df& p)
+    {
+        return {
+            static_cast<int>(std::floor(p.x / CELL)), static_cast<int>(std::floor(p.y / CELL)),
+            static_cast<int>(std::floor(p.z / CELL))};
+    }
+
+    void addPlane(
+        const mrpt::math::TPoint3Df& mean, const mrpt::math::TVector3Df& normal, float th2)
+    {
+        CellRef c;
+        c.mean             = mean;
+        c.normal           = normal;
+        c.thickness2       = th2;
+        c.model            = mp2p_icp::CellModel::Plane;
+        cells[keyOf(mean)] = c;
+        insertPointFast(mean.x, mean.y, mean.z);
+    }
+
+    void addGaussian(const mrpt::math::TPoint3Df& mean, const float (&cov)[6])
+    {
+        CellRef c;
+        c.mean = mean;
+        for (int i = 0; i < 6; i++)
+        {
+            c.cov[i] = cov[i];
+        }
+        c.model            = mp2p_icp::CellModel::Gaussian;
+        cells[keyOf(mean)] = c;
+        insertPointFast(mean.x, mean.y, mean.z);
+    }
+
+    /** A cell with statistics but no model yet. */
+    void addInactive(const mrpt::math::TPoint3Df& mean)
+    {
+        CellRef c;
+        c.mean             = mean;
+        c.model            = mp2p_icp::CellModel::Inactive;
+        cells[keyOf(mean)] = c;
+    }
+
+    CellQuery nn_search_cell(const mrpt::math::TPoint3Df& p, bool neighbor_fallback) const override
+    {
+        CellQuery  q;
+        const auto k = keyOf(p);
+        if (auto it = cells.find(k); it != cells.end())
+        {
+            q.supported = true;
+            if (it->second.model != mp2p_icp::CellModel::Inactive)
+            {
+                q.cell = &it->second;
+                return q;
+            }
+        }
+        if (!neighbor_fallback)
+        {
+            return q;
+        }
+        float bestD = 3 * CELL * CELL;
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    const key_t n{std::get<0>(k) + dx, std::get<1>(k) + dy, std::get<2>(k) + dz};
+                    auto        it = cells.find(n);
+                    if (it == cells.end())
+                    {
+                        continue;
+                    }
+                    q.supported = true;
+                    if (it->second.model == mp2p_icp::CellModel::Inactive)
+                    {
+                        continue;
+                    }
+                    const float d = (it->second.mean - p).sqrNorm();
+                    if (d <= bestD)
+                    {
+                        bestD  = d;
+                        q.cell = &it->second;
+                    }
+                }
+            }
+        }
+        return q;
+    }
+};
+
+mp2p_icp::Matcher_VoxelCell makeMatcher(const std::string& extraYaml = {})
+{
+    mp2p_icp::Matcher_VoxelCell m;
+    const auto                  cfg = mrpt::containers::yaml::FromText(
+                         "layerMatches:\n"
+                                          "  - {global: 'cells', local: 'scan'}\n" +
+                         extraYaml);
+    m.initialize(cfg);
+    return m;
+}
+
+mp2p_icp::Pairings runMatcher(
+    const mp2p_icp::Matcher& m, const std::shared_ptr<TestCellMap>& map,
+    const mrpt::maps::CMetricMap::Ptr& scan, const mrpt::poses::CPose3D& pose = {})
+{
+    mp2p_icp::metric_map_t g;
+    g.layers["cells"] = map;
+    mp2p_icp::metric_map_t l;
+    l.layers["scan"] = scan;
+
+    mp2p_icp::Pairings   out;
+    mp2p_icp::MatchState ms(g, l);
+    m.match(g, l, pose, {}, ms, out);
+    return out;
+}
+
+double maxRelDiff(const Eigen::Matrix3d& a, const Eigen::Matrix3d& b)
+{
+    return (a - b).cwiseAbs().maxCoeff() / std::max(1.0, b.cwiseAbs().maxCoeff());
+}
+
+// The plane and Gaussian formulas, with and without a scan-side covariance,
+// against a direct evaluation. With S = 0 they are CIO-LIO's informations.
+void test_pair_information()
+{
+    const Eigen::Vector3d n = Eigen::Vector3d(0.2, -0.3, 0.9).normalized();
+
+    CellRef plane;
+    plane.model      = mp2p_icp::CellModel::Plane;
+    plane.normal     = {float(n.x()), float(n.y()), float(n.z())};
+    plane.thickness2 = 4e-5f;
+
+    const mrpt::math::CMatrixDouble33 zero;
+    {
+        const auto info = mp2p_icp::Matcher_VoxelCell::pair_information(plane, zero, SIGMA, DELTA);
+        const Eigen::Matrix3d expected =
+            n * n.transpose() / (double(plane.thickness2) + SIGMA * SIGMA) +
+            DELTA * Eigen::Matrix3d::Identity();
+        ASSERT_LT_(maxRelDiff(info.asEigen(), expected), TOL_RELATIVE);
+
+        // Metric units: 1/(thickness^2 + sigma^2) along the normal.
+        const double alongNormal = n.dot(info.asEigen() * n);
+        ASSERT_NEAR_(alongNormal, 1.0 / (4e-5 + 1e-4) + DELTA, 1e-6 * alongNormal);
+    }
+
+    // A scan-side covariance only acts through its variance along the normal:
+    Eigen::Matrix3d S;
+    S << 3e-4, 1e-5, -2e-5, 1e-5, 2e-4, 3e-5, -2e-5, 3e-5, 5e-5;
+    {
+        const auto info = mp2p_icp::Matcher_VoxelCell::pair_information(
+            plane, mrpt::math::CMatrixDouble33(S), SIGMA, DELTA);
+        const Eigen::Matrix3d expected =
+            n * n.transpose() / (double(plane.thickness2) + SIGMA * SIGMA + n.dot(S * n)) +
+            DELTA * Eigen::Matrix3d::Identity();
+        ASSERT_LT_(maxRelDiff(info.asEigen(), expected), TOL_RELATIVE);
+    }
+
+    CellRef gauss;
+    gauss.model         = mp2p_icp::CellModel::Gaussian;
+    const float cov6[6] = {4e-3f, 1e-4f, -2e-4f, 2e-3f, 3e-4f, 1e-3f};
+    for (int i = 0; i < 6; i++)
+    {
+        gauss.cov[i] = cov6[i];
+    }
+    Eigen::Matrix3d C;
+    C << cov6[0], cov6[1], cov6[2], cov6[1], cov6[3], cov6[4], cov6[2], cov6[4], cov6[5];
+    {
+        const auto info = mp2p_icp::Matcher_VoxelCell::pair_information(gauss, zero, SIGMA, DELTA);
+        const Eigen::Matrix3d expected =
+            (C + SIGMA * SIGMA * Eigen::Matrix3d::Identity()).inverse() +
+            DELTA * Eigen::Matrix3d::Identity();
+        ASSERT_LT_(maxRelDiff(info.asEigen(), expected), TOL_RELATIVE);
+    }
+    {
+        const auto info = mp2p_icp::Matcher_VoxelCell::pair_information(
+            gauss, mrpt::math::CMatrixDouble33(S), SIGMA, DELTA);
+        const Eigen::Matrix3d expected =
+            (C + SIGMA * SIGMA * Eigen::Matrix3d::Identity() + S).inverse() +
+            DELTA * Eigen::Matrix3d::Identity();
+        ASSERT_LT_(maxRelDiff(info.asEigen(), expected), TOL_RELATIVE);
+    }
+    std::cout << "test_pair_information: OK\n";
+}
+
+// Points against a horizontal plane cell: residuals and information.
+void test_points_residuals()
+{
+    auto map = std::make_shared<TestCellMap>();
+    map->addPlane({0.25f, 0.25f, 0.20f}, {0, 0, 1}, 0.0f);
+
+    auto scan = mrpt::maps::CSimplePointsMap::Create();
+    scan->insertPointFast(0.10f, 0.40f, 0.23f);  // 3 cm above the plane
+    scan->insertPointFast(0.30f, 0.10f, 0.20f);  // on the plane
+    scan->insertPointFast(2.00f, 2.00f, 2.00f);  // nowhere
+
+    const auto m   = makeMatcher();
+    const auto out = runMatcher(m, map, scan);
+
+    ASSERT_EQUAL_(out.paired_cov2cov.size(), 2U);
+    ASSERT_EQUAL_(out.potential_pairings, 3U);
+
+    const auto& p0 = out.paired_cov2cov.at(0);
+    ASSERT_EQUAL_(p0.local_idx, 0U);
+    ASSERT_NEAR_(p0.global.z, 0.20f, 1e-6f);
+
+    // Mahalanobis distance of the residual: 3 cm over a 1 cm sigma along z,
+    // plus the small isotropic floor over the in-plane offset.
+    const Eigen::Vector3d r(
+        p0.local.x - p0.global.x, p0.local.y - p0.global.y, p0.local.z - p0.global.z);
+    const double m2       = r.dot(p0.cov_inv.asEigen().cast<double>() * r);
+    const double expected = 0.03 * 0.03 / (SIGMA * SIGMA) + DELTA * r.squaredNorm();
+    ASSERT_NEAR_(m2, expected, 1e-3 * expected);
+    std::cout << "test_points_residuals: OK\n";
+}
+
+// The own cell first, then the closest active neighbor, if enabled.
+void test_neighbor_fallback()
+{
+    auto map = std::make_shared<TestCellMap>();
+    map->addPlane({0.25f, 0.25f, 0.20f}, {0, 0, 1}, 0.0f);
+    map->addPlane({0.75f, 0.25f, 0.30f}, {0, 0, 1}, 0.0f);
+
+    auto scan = mrpt::maps::CSimplePointsMap::Create();
+    scan->insertPointFast(0.30f, 0.30f, 0.55f);  // the cell above the first one
+    scan->insertPointFast(0.70f, 0.20f, 0.70f);  // the cell above the second one
+    scan->insertPointFast(0.70f, 0.20f, 1.30f);  // three cells away
+
+    {
+        const auto out = runMatcher(makeMatcher("neighbor_fallback: false\n"), map, scan);
+        ASSERT_EQUAL_(out.paired_cov2cov.size(), 0U);
+    }
+    {
+        const auto out = runMatcher(makeMatcher(), map, scan);
+        ASSERT_EQUAL_(out.paired_cov2cov.size(), 2U);
+        ASSERT_NEAR_(out.paired_cov2cov.at(0).global.x, 0.25f, 1e-6f);
+        ASSERT_NEAR_(out.paired_cov2cov.at(1).global.x, 0.75f, 1e-6f);
+    }
+    std::cout << "test_neighbor_fallback: OK\n";
+}
+
+// `weight`, `pairs_reference_count` and `max_mahalanobis`.
+void test_weights_and_gates()
+{
+    auto map = std::make_shared<TestCellMap>();
+    map->addPlane({0.25f, 0.25f, 0.25f}, {0, 0, 1}, 0.0f);
+
+    auto scan = mrpt::maps::CSimplePointsMap::Create();
+    for (int i = 0; i < 4; i++)
+    {
+        scan->insertPointFast(0.1f + 0.1f * float(i), 0.25f, 0.25f + 0.01f * float(i));
+    }
+
+    const auto base = runMatcher(makeMatcher(), map, scan);
+    ASSERT_EQUAL_(base.paired_cov2cov.size(), 4U);
+    const float zz = base.paired_cov2cov.at(0).cov_inv(2, 2);
+
+    {
+        const auto out = runMatcher(makeMatcher("weight: 0.25\n"), map, scan);
+        ASSERT_NEAR_(out.paired_cov2cov.at(0).cov_inv(2, 2), 0.25f * zz, 1e-3f * zz);
+    }
+    {
+        // 4 pairings, reference 12: each one carries 3x.
+        const auto out = runMatcher(makeMatcher("pairs_reference_count: 12\n"), map, scan);
+        ASSERT_NEAR_(out.paired_cov2cov.at(0).cov_inv(2, 2), 3.0f * zz, 1e-3f * zz);
+    }
+    {
+        // Residuals along z of 0, 1, 2, 3 cm: 0, 1, 2, 3 sigmas.
+        const auto out = runMatcher(makeMatcher("max_mahalanobis: 2.5\n"), map, scan);
+        ASSERT_EQUAL_(out.paired_cov2cov.size(), 3U);
+    }
+    std::cout << "test_weights_and_gates: OK\n";
+}
+
+// Entities on cells that exist but are not active are left out of the paired
+// ratio; entities outside the map count as failures.
+void test_paired_ratio_ignores_immature_cells()
+{
+    auto map = std::make_shared<TestCellMap>();
+    map->addPlane({0.25f, 0.25f, 0.25f}, {0, 0, 1}, 0.0f);
+    map->addInactive({1.75f, 0.25f, 0.25f});
+
+    auto scan = mrpt::maps::CSimplePointsMap::Create();
+    scan->insertPointFast(0.20f, 0.20f, 0.25f);  // active cell
+    scan->insertPointFast(1.70f, 0.20f, 0.25f);  // inactive cell
+    scan->insertPointFast(5.00f, 5.00f, 5.00f);  // outside the map
+
+    const auto out = runMatcher(makeMatcher(), map, scan);
+    ASSERT_EQUAL_(out.paired_cov2cov.size(), 1U);
+    ASSERT_EQUAL_(out.potential_pairings, 2U);
+    std::cout << "test_paired_ratio_ignores_immature_cells: OK\n";
+}
+
+// A map without the interface, or a missing layer, must stop the run.
+void test_wrong_layers_throw()
+{
+    auto notCells = mrpt::maps::CSimplePointsMap::Create();
+    notCells->insertPointFast(0, 0, 0);
+    auto scan = mrpt::maps::CSimplePointsMap::Create();
+    scan->insertPointFast(0, 0, 0);
+
+    const auto             m = makeMatcher();
+    mp2p_icp::metric_map_t g;
+    g.layers["cells"] = notCells;
+    mp2p_icp::metric_map_t l;
+    l.layers["scan"] = scan;
+
+    bool thrown = false;
+    try
+    {
+        mp2p_icp::Pairings   out;
+        mp2p_icp::MatchState ms(g, l);
+        m.match(g, l, {}, {}, ms, out);
+    }
+    catch (const std::exception&)
+    {
+        thrown = true;
+    }
+    ASSERT_(thrown);
+    std::cout << "test_wrong_layers_throw: OK\n";
+}
+
+// Three orthogonal planes of cells: the pairings, fed to the Gauss-Newton
+// solver, must recover the displacement of a scan sampled on them.
+void test_solve_three_planes()
+{
+    auto map = std::make_shared<TestCellMap>();
+    // Cells from index 1 on, so the three planes never share a cell:
+    for (int i = 1; i < 8; i++)
+    {
+        for (int j = 1; j < 8; j++)
+        {
+            const float a = CELL * (float(i) + 0.5f);
+            const float b = CELL * (float(j) + 0.5f);
+            map->addPlane({a, b, 0.26f}, {0, 0, 1}, 0.0f);  // floor
+            map->addPlane({0.26f, a, b}, {1, 0, 0}, 0.0f);  // wall x
+            map->addPlane({a, 0.26f, b}, {0, 1, 0}, 0.0f);  // wall y
+        }
+    }
+
+    auto scan = mrpt::maps::CSimplePointsMap::Create();
+    for (int i = 0; i < 30; i++)
+    {
+        for (int j = 0; j < 30; j++)
+        {
+            const float a = 0.8f + 0.1f * float(i);
+            const float b = 0.8f + 0.1f * float(j);
+            scan->insertPointFast(a, b, 0.26f);
+            scan->insertPointFast(0.26f, a, b);
+            scan->insertPointFast(a, 0.26f, b);
+        }
+    }
+
+    // The scan as seen from a displaced sensor:
+    const auto truth = mrpt::poses::CPose3D::FromXYZYawPitchRoll(0.04, -0.03, 0.02, 0.01, 0, 0);
+    auto       local = mrpt::maps::CSimplePointsMap::Create();
+    local->insertAnotherMap(scan.get(), -truth);
+
+    const auto           m = makeMatcher("neighbor_fallback: false\n");
+    mrpt::poses::CPose3D est;
+    for (int iter = 0; iter < 10; iter++)
+    {
+        const auto pairings = runMatcher(m, map, local, est);
+        ASSERT_GT_(pairings.paired_cov2cov.size(), 1000U);
+
+        mp2p_icp::OptimalTF_GN_Parameters gn;
+        gn.linearizationPoint = est;
+        mp2p_icp::OptimalTF_Result res;
+        ASSERT_(mp2p_icp::optimal_tf_gauss_newton(pairings, res, gn));
+        est = res.optimalPose;
+    }
+    const auto err = (est - truth).asVectorVal();
+    for (int k = 0; k < 6; k++)
+    {
+        ASSERT_LT_(std::abs(err[k]), 1e-4);
+    }
+    std::cout << "test_solve_three_planes: OK\n";
+}
+}  // namespace
+
+int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
+{
+    try
+    {
+        test_pair_information();
+        test_points_residuals();
+        test_neighbor_fallback();
+        test_weights_and_gates();
+        test_wrong_layers_throw();
+        test_paired_ratio_ignores_immature_cells();
+        test_solve_three_planes();
+        return 0;
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << mrpt::exception_to_str(e) << "\n";
+        return 1;
+    }
+}

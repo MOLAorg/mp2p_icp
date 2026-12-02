@@ -8,6 +8,7 @@ set(LIB_SRCS
   src/load_xyz_file.cpp
   src/metricmap.cpp
   src/MetricMapMergeCapable.cpp
+  src/NearestCellCapable.cpp
   src/NearestPlaneCapable.cpp
   src/NearestPointWithCovCapable.cpp
   src/point_cloud_export.cpp
@@ -27,6 +28,7 @@ set(LIB_PUBLIC_HDRS
   include/mp2p_icp/load_xyz_file.h
   include/mp2p_icp/metricmap.h
   include/mp2p_icp/MetricMapMergeCapable.h
+  include/mp2p_icp/NearestCellCapable.h
   include/mp2p_icp/NearestPlaneCapable.h
   include/mp2p_icp/NearestPointWithCovCapable.h
   include/mp2p_icp/plane_patch.h

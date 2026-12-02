@@ -50,6 +50,8 @@ by repeating these steps until the pose correction falls below ``minAbsStep_tran
    ``Matcher_Points_DistanceThreshold`` (point-to-point, within a distance),
    ``Matcher_Point2Plane`` and ``Matcher_Point2Line``, ``Matcher_Cov2Cov``
    (Generalized ICP, with the local covariance of each point),
+   ``Matcher_VoxelCell`` (scan points against the cells of a map of surface statistics,
+   e.g. ``mola::VoxelStatsMap``, with metric plane or Gaussian informations),
    ``Matcher_Points_InlierRatio``, or ``Matcher_Adaptive``.
 2. A **solver** finds the optimal transformation for all those pairings:
    ``Solver_GaussNewton`` (all kinds of pairings, robust kernels, optional prior),
