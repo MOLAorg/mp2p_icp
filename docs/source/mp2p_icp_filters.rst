@@ -1107,6 +1107,46 @@ Unlike ``FilterMLS``, points are not moved nor resampled, so this is much cheape
 
 ---
 
+Filter: `FilterPointCovariances`
+--------------------------------
+
+**Description**: Estimates, in place, the covariance of each point's neighborhood in metric units
+(m^2): the sample covariance about the centroid of the k nearest neighbors in the same layer
+(including the point itself) within ``max_search_distance``, with its eigenvalues kept as found
+but floored at ``eigenvalue_floor``. Points with fewer than ``min_neighbors`` neighbors get a zero
+covariance. It adds the ``cov_xx``, ``cov_xy``, ``cov_xz``, ``cov_yy``, ``cov_yz``, ``cov_zz``
+fields to the layer, which must support extra per-point fields (e.g.
+``mrpt::maps::CGenericPointsMap``). These are what ``Matcher_VoxelCell`` reads with
+``scan_side: point_covs``.
+
+**Parameters**:
+
+* **pointcloud_layer** (:cpp:type:`std::string`): The layer to which the covariances are added.
+
+* **knn** (``unsigned int``, default: `20`): Number of nearest neighbors (including the point itself).
+
+* **max_search_distance** (``float``, default: `2.0`): Neighbors farther than this [m] are ignored.
+
+* **min_neighbors** (``unsigned int``, default: `5`): Fewer neighbors give a zero covariance.
+
+* **eigenvalue_floor** (``double``, default: `1e-4`): Lower bound of every eigenvalue [m^2].
+
+**Example**:
+
+.. code-block:: yaml
+
+    filters:
+      #...
+      - class_name: mp2p_icp_filters::FilterPointCovariances
+        params:
+          pointcloud_layer: 'decimated_for_icp'
+          knn: 20
+          max_search_distance: 2.0
+
+|
+
+---
+
 Filter: `FilterPlanePatches`
 ----------------------------
 

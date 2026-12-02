@@ -80,6 +80,10 @@ class Matcher_VoxelCell : public Matcher
     {
         /** Plain points of the local layer: S = 0. */
         Points = 0,
+
+        /** Points of the local layer with their own covariances, in the
+         *  `cov_xx`...`cov_zz` fields (mp2p_icp_filters::FilterPointCovariances). */
+        PointCovs = 1,
     };
 
     /** Pairs of {global, local} layers to match. */
@@ -115,7 +119,7 @@ class Matcher_VoxelCell : public Matcher
 
     /** Parameters (all optional, except `layerMatches`):
      *  - `layerMatches`: sequence of `{global: "name", local: "name"}`.
-     *  - `scan_side`: `points` (default).
+     *  - `scan_side`: `points` (default), `point_covs`.
      *  - `weight`, `residual_sigma`, `information_floor`,
      *    `neighbor_fallback`, `max_mahalanobis`, `pairs_reference_count`,
      *    `parallelization_grain_size`: see the fields above.

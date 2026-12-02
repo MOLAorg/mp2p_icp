@@ -25,10 +25,12 @@
 #include <mp2p_icp/metricmap.h>
 #include <mp2p_icp/optimal_tf_gauss_newton.h>
 #include <mrpt/containers/yaml.h>
+#include <mrpt/maps/CGenericPointsMap.h>
 #include <mrpt/maps/CSimplePointsMap.h>
 #include <mrpt/poses/CPose3D.h>
 
 #include <Eigen/Dense>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <map>
@@ -342,6 +344,69 @@ void test_paired_ratio_ignores_immature_cells()
     std::cout << "test_paired_ratio_ignores_immature_cells: OK\n";
 }
 
+// scan_side: point_covs. Each point's covariance fields, rotated to the map
+// frame, enter the formula as S; missing fields stop the run.
+void test_point_covs_scan_side()
+{
+    auto map = std::make_shared<TestCellMap>();
+    map->addPlane({0.25f, 0.25f, 0.25f}, {0, 0, 1}, 1e-5f);
+    const float gcov[6] = {2e-2f, 1e-3f, 0, 1e-2f, 0, 5e-3f};
+    map->addGaussian({0.75f, 0.25f, 0.25f}, gcov);
+
+    auto scan = mrpt::maps::CGenericPointsMap::Create();
+    scan->insertPoint(0.25f, 0.20f, 0.25f);  // lands in the plane cell
+    scan->insertPoint(0.25f, 0.20f, -0.25f);  // lands in the Gaussian cell
+
+    // A covariance long along the scan x axis, thin in y and z:
+    const std::array<float, 6>       c6    = {3e-3f, 2e-5f, 0, 2e-4f, 1e-5f, 1e-4f};
+    const std::array<const char*, 6> names = {"cov_xx", "cov_xy", "cov_xz",
+                                              "cov_yy", "cov_yz", "cov_zz"};
+    for (size_t k = 0; k < names.size(); k++)
+    {
+        ASSERT_(scan->registerField_float(names[k]));
+        auto* f = scan->getPointsBufferRef_float_field(names[k]);
+        ASSERT_EQUAL_(f->size(), 2U);
+        f->assign(2, c6[k]);
+    }
+
+    const auto pose = mrpt::poses::CPose3D::FromXYZYawPitchRoll(0.5, 0, 0, 0, -M_PI / 2, 0);
+    const auto out  = runMatcher(makeMatcher("scan_side: point_covs\n"), map, scan, pose);
+    ASSERT_EQUAL_(out.paired_cov2cov.size(), 2U);
+
+    Eigen::Matrix3d S;
+    S << c6[0], c6[1], c6[2], c6[1], c6[3], c6[4], c6[2], c6[4], c6[5];
+    const Eigen::Matrix3d R = pose.getRotationMatrix().asEigen();
+    for (const auto& p : out.paired_cov2cov)
+    {
+        const auto  g    = pose.composePoint(p.local);
+        const auto* cell = map->nn_search_cell(mrpt::math::TPoint3Df(g.x, g.y, g.z), false).cell;
+        ASSERT_(cell != nullptr);
+        const auto expected = mp2p_icp::Matcher_VoxelCell::pair_information(
+            *cell, mrpt::math::CMatrixDouble33(R * S * R.transpose()), SIGMA, DELTA);
+        ASSERT_LT_(
+            maxRelDiff(p.cov_inv.asEigen().cast<double>(), expected.asEigen()), TOL_RELATIVE);
+    }
+    // The plane normal (map z) sees the scan's long axis (x):
+    ASSERT_NEAR_(out.paired_cov2cov.at(0).cov_inv(2, 2), 1.0 / (1e-5 + 1e-4 + 3e-3) + DELTA, 0.5);
+
+    // Without the fields:
+    {
+        auto pts = mrpt::maps::CSimplePointsMap::Create();
+        pts->insertPointFast(0.2f, 0.2f, 0.2f);
+        bool thrown = false;
+        try
+        {
+            runMatcher(makeMatcher("scan_side: point_covs\n"), map, pts);
+        }
+        catch (const std::exception&)
+        {
+            thrown = true;
+        }
+        ASSERT_(thrown);
+    }
+    std::cout << "test_point_covs_scan_side: OK\n";
+}
+
 // A map without the interface, or a missing layer, must stop the run.
 void test_wrong_layers_throw()
 {
@@ -439,6 +504,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         test_weights_and_gates();
         test_wrong_layers_throw();
         test_paired_ratio_ignores_immature_cells();
+        test_point_covs_scan_side();
         test_solve_three_planes();
         return 0;
     }

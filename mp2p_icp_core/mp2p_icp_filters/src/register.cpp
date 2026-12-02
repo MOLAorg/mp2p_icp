@@ -48,6 +48,7 @@
 #include <mp2p_icp_filters/FilterNormals.h>
 #include <mp2p_icp_filters/FilterPlanePatches.h>
 #include <mp2p_icp_filters/FilterPlaneSegmentation.h>
+#include <mp2p_icp_filters/FilterPointCovariances.h>
 #include <mp2p_icp_filters/FilterPoleDetector.h>
 #include <mp2p_icp_filters/FilterPolygon2D.h>
 #include <mp2p_icp_filters/FilterRangeBiasCorrection.h>
@@ -106,6 +107,7 @@ MRPT_INITIALIZER(register_mola_lidar_segmentation)
     registerClass(CLASS_ID(mp2p_icp_filters::FilterRemovePointCloudField));
     registerClass(CLASS_ID(mp2p_icp_filters::FilterRenameLayer));
     registerClass(CLASS_ID(mp2p_icp_filters::FilterNormals));
+    registerClass(CLASS_ID(mp2p_icp_filters::FilterPointCovariances));
     registerClass(CLASS_ID(mp2p_icp_filters::FilterSOR));
     registerClass(CLASS_ID(mp2p_icp_filters::FilterTransformPointCloud));
     registerClass(CLASS_ID(mp2p_icp_filters::FilterTraversability));

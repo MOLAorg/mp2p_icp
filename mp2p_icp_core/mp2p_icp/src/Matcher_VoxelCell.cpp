@@ -23,6 +23,7 @@
 #include <mrpt/maps/CPointsMap.h>
 
 #include <Eigen/Dense>
+#include <array>
 #include <cmath>
 
 #if defined(MP2P_HAS_TBB)
@@ -56,6 +57,10 @@ Matcher_VoxelCell::ScanSide parseScanSide(const std::string& s)
     if (s == "points")
     {
         return Matcher_VoxelCell::ScanSide::Points;
+    }
+    if (s == "point_covs")
+    {
+        return Matcher_VoxelCell::ScanSide::PointCovs;
     }
     THROW_EXCEPTION_FMT("Matcher_VoxelCell: unknown scan_side '%s'", s.c_str());
 }
@@ -145,6 +150,30 @@ void Matcher_VoxelCell::collect_scan_entities(
         auto& e = entities[i];
         e.local = {xs[i], ys[i], zs[i]};
         e.idx   = static_cast<uint32_t>(i);
+    }
+
+    if (scan_side == ScanSide::PointCovs)
+    {
+        constexpr std::array<const char*, 6> fields = {"cov_xx", "cov_xy", "cov_xz",
+                                                       "cov_yy", "cov_yz", "cov_zz"};
+        for (size_t k = 0; k < fields.size(); k++)
+        {
+            const auto* f = pc->getPointsBufferRef_float_field(fields[k]);
+            ASSERTMSG_(
+                f && f->size() == N,
+                mrpt::format(
+                    "Matcher_VoxelCell: scan_side 'point_covs' needs the per-point field '%s' "
+                    "in local layer '%s' (see FilterPointCovariances)",
+                    fields[k], localLayerName.c_str()));
+            for (size_t i = 0; i < N; i++)
+            {
+                entities[i].cov[k] = (*f)[i];
+            }
+        }
+        for (auto& e : entities)
+        {
+            e.hasCov = true;
+        }
     }
 }
 
