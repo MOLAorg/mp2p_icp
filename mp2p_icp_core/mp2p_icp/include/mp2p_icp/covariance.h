@@ -44,7 +44,10 @@ struct CovarianceParameters
         /** Inverse of the (whitened) Gauss-Newton Hessian, scaled by the
          *  a-posteriori unit-weight variance chi^2/(m-n). Cheap but typically
          *  optimistic, since it ignores correspondence and surface-mismatch
-         *  noise. */
+         *  noise. Every pairing has unit weight (cov2cov ones are whitened by
+         *  their `cov_inv`): neither robust kernels nor PairWeights apply.
+         *  The Hessian is built from the analytic Jacobians of the GN solver;
+         *  line-to-line pairings fall back to InverseHessianNumeric. */
         InverseHessian,
 
         /** Censi-style sandwich  H^{-1} M H^{-1}, with H = sum J_i^T J_i and
@@ -55,6 +58,12 @@ struct CovarianceParameters
          *  Computed in the solver's SE(3) tangent, then converted to the
          *  [x y z yaw pitch roll] layout with covariance_tangent_to_ypr(). */
         Censi3D,
+
+        /** The same estimate as InverseHessian, with the Jacobian of the
+         *  residuals taken by central finite differences of
+         *  `[x y z yaw pitch roll]` (steps finDif_xyz, finDif_angles). Five
+         *  to twenty times slower; kept as a reference. */
+        InverseHessianNumeric,
     };
 
     Method method = Method::InverseHessian;
@@ -69,14 +78,14 @@ struct CovarianceParameters
     double floor_sigma_xyz    = 0.0;  ///< [m]
     double floor_sigma_angles = 0.0;  ///< [rad]
 
-    // Finite difference deltas (only used by InverseHessian path):
+    // Finite difference deltas (only used by InverseHessianNumeric):
     double finDif_xyz    = 1e-7;
     double finDif_angles = 1e-7;
 
     /** Loads the parameters from a YAML map node. All entries are optional;
      *  unspecified fields keep their default values. Recognized keys:
      *
-     *    method:               "InverseHessian" | "Censi3D"
+     *    method:               "InverseHessian" | "Censi3D" | "InverseHessianNumeric"
      *    defaultPointSigma:    [m]
      *    floor_sigma_xyz:      [m]
      *    floor_sigma_angles:   [rad]   (use floor_sigma_angles_deg for degrees)
@@ -141,4 +150,7 @@ MRPT_FILL_ENUM(CovarianceParameters::Method::InverseHessian);
 MRPT_FILL_ENUM_CUSTOM_NAME(CovarianceParameters::Method::InverseHessian, "InverseHessian");
 MRPT_FILL_ENUM(CovarianceParameters::Method::Censi3D);
 MRPT_FILL_ENUM_CUSTOM_NAME(CovarianceParameters::Method::Censi3D, "Censi3D");
+MRPT_FILL_ENUM(CovarianceParameters::Method::InverseHessianNumeric);
+MRPT_FILL_ENUM_CUSTOM_NAME(
+    CovarianceParameters::Method::InverseHessianNumeric, "InverseHessianNumeric");
 MRPT_ENUM_TYPE_END()

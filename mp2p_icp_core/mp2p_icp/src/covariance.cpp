@@ -23,7 +23,6 @@
 #include <mrpt/core/bits_math.h>
 #include <mrpt/math/CVectorDynamic.h>
 #include <mrpt/math/num_jacobian.h>
-#include <mrpt/poses/Lie/SE.h>
 
 #include <Eigen/Dense>
 #include <cmath>
@@ -56,7 +55,18 @@ void apply_floor(mrpt::math::CMatrixDouble66& cov, const CovarianceParameters& p
     }
 }
 
-mrpt::math::CMatrixDouble66 covariance_inverse_hessian(
+/** A-posteriori residual-variance scaling: cov *= chi^2 / (m - n), with m
+ *  scalar residuals and n = 6 pose parameters. */
+void scale_by_residual_variance(mrpt::math::CMatrixDouble66& cov, double chi2, size_t m)
+{
+    const int dof = static_cast<int>(m) - 6;
+    if (dof > 0 && std::isfinite(chi2))
+    {
+        cov.asEigen() *= chi2 / static_cast<double>(dof);
+    }
+}
+
+mrpt::math::CMatrixDouble66 covariance_inverse_hessian_numeric(
     const Pairings& in, const mrpt::poses::CPose3D& finalAlignSolution,
     const CovarianceParameters& param)
 {
@@ -171,19 +181,153 @@ mrpt::math::CMatrixDouble66 covariance_inverse_hessian(
 
     mrpt::math::CMatrixDouble66 cov = hessian.inverse_LLt();
 
-    // A-posteriori residual-variance scaling: cov *= chi^2 / (m - n).
+    mrpt::math::CVectorDouble errAtOpt;
+    errorLambda(xInitial, lmbParams, errAtOpt);
+    scale_by_residual_variance(
+        cov, errAtOpt.asEigen().squaredNorm(), static_cast<size_t>(errAtOpt.size()));
+
+    return cov;
+}
+
+/** Jacobian of the right tangent perturbation eps of `pose` with respect to
+ *  its `[x y z yaw pitch roll]` coordinates: the inverse of
+ *  jacobian_ypr_wrt_tangent(), written in closed form so that it stays finite
+ *  at pitch = +-90 deg, where only the ypr Hessian becomes singular. */
+M6 jacobian_tangent_wrt_ypr(const mrpt::poses::CPose3D& pose)
+{
+    const double cp = std::cos(pose.pitch());
+    const double sp = std::sin(pose.pitch());
+    const double cr = std::cos(pose.roll());
+    const double sr = std::sin(pose.roll());
+
+    M6 D                = M6::Zero();
+    D.block<3, 3>(0, 0) = pose.getRotationMatrix().asEigen().transpose();
+
+    // Body angular rate from the yaw, pitch and roll rates:
+    D(3, 3) = -sp;
+    D(3, 5) = 1.0;
+    D(4, 3) = sr * cp;
+    D(4, 4) = cr;
+    D(5, 3) = cr * cp;
+    D(5, 4) = -sr;
+    return D;
+}
+
+/** Skew-symmetric matrix [v]x, such that [v]x * w = v x w. */
+Eigen::Matrix3d skew(const Eigen::Vector3d& v)
+{
+    Eigen::Matrix3d S;
+    // clang-format off
+    S <<     0, -v.z(),  v.y(),
+         v.z(),      0, -v.x(),
+        -v.y(),  v.x(),      0;
+    // clang-format on
+    return S;
+}
+
+/** Jacobian of `g = R l + t`, the point `l` transformed by the pose, with
+ *  respect to the right perturbation `pose * exp(eps)` the GN solver
+ *  linearizes in: `[R, -R [l]x]`.
+ *
+ *  The residual Jacobians below are the 3x12 ones of errorTerms.h times
+ *  `SE<3>::jacob_dDexpe_de(pose)`, written in closed form, since that generic
+ *  3x12 by 12x6 product costs more than all the rest of the accumulation. */
+template <typename T>
+J36 jacobian_point(const Eigen::Matrix3d& R, const mrpt::math::TPoint3D_<T>& l)
+{
+    J36 J;
+    J.leftCols<3>()  = R;
+    J.rightCols<3>() = -R * skew(Eigen::Vector3d(l.x, l.y, l.z));
+    return J;
+}
+
+/** error_point2line(): the point's offset from the line, (I - u u^T) (g - p0). */
+J36 jacobian_pt2ln(const Eigen::Matrix3d& R, const point_line_pair_t& p)
+{
+    const auto&           u = p.ln_global.director;
+    const Eigen::Vector3d ue(u.x, u.y, u.z);
+    const Eigen::Matrix3d A = Eigen::Matrix3d::Identity() - ue * ue.transpose();
+    return A * jacobian_point(R, p.pt_local);
+}
+
+/** error_point2plane(): -n (n^T g + d) / |n|^2. */
+J36 jacobian_pt2pl(const Eigen::Matrix3d& R, const point_plane_pair_t& p)
+{
+    const auto&           c = p.pl_global.plane.coefs;
+    const Eigen::Vector3d n(c[0], c[1], c[2]);
+    const Eigen::Matrix3d A = -(n * n.transpose()) / n.squaredNorm();
+    return A * jacobian_point(R, p.pt_local);
+}
+
+/** error_plane2plane(): R n_local - n_global, insensitive to translation. */
+J36 jacobian_pl2pl(const Eigen::Matrix3d& R, const matched_plane_t& p)
+{
+    const auto nl = p.p_local.plane.getNormalVector();
+    J36        J;
+    J.leftCols<3>().setZero();
+    J.rightCols<3>() = -R * skew(Eigen::Vector3d(nl.x, nl.y, nl.z));
+    return J;
+}
+
+/** The same estimate as covariance_inverse_hessian_numeric(), with the
+ *  Hessian accumulated from analytic Jacobians in the solver's SE(3) tangent,
+ *  and then expressed in [x y z yaw pitch roll]. */
+mrpt::math::CMatrixDouble66 covariance_inverse_hessian(
+    const Pairings& in, const mrpt::poses::CPose3D& pose, const CovarianceParameters& param)
+{
+    // Line-to-line pairings have no verified analytic Jacobian:
+    if (!in.paired_ln2ln.empty())
     {
-        mrpt::math::CVectorDouble errAtOpt;
-        errorLambda(xInitial, lmbParams, errAtOpt);
-        const auto   m    = static_cast<int>(errAtOpt.size());
-        const double chi2 = errAtOpt.asEigen().squaredNorm();
-        const int    dof  = m - 6;
-        if (dof > 0 && std::isfinite(chi2))
-        {
-            const double sigma2 = chi2 / static_cast<double>(dof);
-            cov.asEigen() *= sigma2;
-        }
+        return covariance_inverse_hessian_numeric(in, pose, param);
     }
+
+    const Eigen::Matrix3d R = pose.getRotationMatrix().asEigen();
+
+    M6     H    = M6::Zero();
+    double chi2 = 0;
+
+    // Unit-weight residuals, as in the numeric version:
+    auto accum = [&](const J36& J, const mrpt::math::CVectorFixedDouble<3>& err)
+    {
+        H.noalias() += J.transpose() * J;
+        chi2 += err.asEigen().squaredNorm();
+    };
+
+    for (const auto& p : in.paired_pt2pt)
+    {
+        accum(jacobian_point(R, p.local), mp2p_icp::error_point2point(p.local, p.global, pose));
+    }
+    for (const auto& p : in.paired_pt2ln)
+    {
+        accum(jacobian_pt2ln(R, p), mp2p_icp::error_point2line(p, pose));
+    }
+    for (const auto& p : in.paired_pt2pl)
+    {
+        accum(jacobian_pt2pl(R, p), mp2p_icp::error_point2plane(p, pose));
+    }
+    for (const auto& p : in.paired_pl2pl)
+    {
+        accum(jacobian_pl2pl(R, p), mp2p_icp::error_plane2plane(p, pose));
+    }
+    // Residuals whitened by their information matrix:
+    for (const auto& p : in.paired_cov2cov)
+    {
+        const auto            err = mp2p_icp::error_point2point(p.local, p.global, pose);
+        const J36             J   = jacobian_point(R, p.local);
+        const Eigen::Matrix3d W   = p.cov_inv.asEigen().cast<double>();
+        H.noalias() += J.transpose() * W * J;
+        chi2 += err.asEigen().dot(W * err.asEigen());
+    }
+
+    const M6                    D = jacobian_tangent_wrt_ypr(pose);
+    mrpt::math::CMatrixDouble66 hessian;
+    hessian.asEigen() = D.transpose() * H * D;
+
+    mrpt::math::CMatrixDouble66 cov = hessian.inverse_LLt();
+
+    const size_t m = 3 * (in.paired_pt2pt.size() + in.paired_pt2ln.size() + in.paired_pt2pl.size() +
+                          in.paired_pl2pl.size() + in.paired_cov2cov.size());
+    scale_by_residual_variance(cov, chi2, m);
 
     return cov;
 }
@@ -202,7 +346,7 @@ mrpt::math::CMatrixDouble66 covariance_censi3d(
     M6 H = M6::Zero();
     M6 M = M6::Zero();
 
-    const auto dDexpe_de = mrpt::poses::Lie::SE<3>::jacob_dDexpe_de(pose);
+    const Eigen::Matrix3d R = pose.getRotationMatrix().asEigen();
 
     const double          s2              = p.defaultPointSigma * p.defaultPointSigma;
     const Eigen::Matrix3d Sigma_iso_pt2pt = s2 * Eigen::Matrix3d::Identity();
@@ -216,49 +360,33 @@ mrpt::math::CMatrixDouble66 covariance_censi3d(
     // pt2pt: assume isotropic sensor noise.
     for (const auto& pr : in.paired_pt2pt)
     {
-        mrpt::math::CMatrixFixed<double, 3, 12> J1;
-        (void)mp2p_icp::error_point2point(pr.local, pr.global, pose, J1);
-        const J36 Ji = J1.asEigen() * dDexpe_de.asEigen();
-        accum_3x6(Ji, Sigma_iso_pt2pt);
+        accum_3x6(jacobian_point(R, pr.local), Sigma_iso_pt2pt);
     }
 
     // cov2cov: per-pair Sigma_z = inv(cov_inv).
     for (const auto& pr : in.paired_cov2cov)
     {
-        mrpt::math::CMatrixFixed<double, 3, 12> J1;
-        (void)mp2p_icp::error_point2point(pr.local, pr.global, pose, J1);
-        const J36 Ji = J1.asEigen() * dDexpe_de.asEigen();
-
         const Eigen::Matrix3d cov_inv = pr.cov_inv.asEigen().cast<double>();
         // Use LDLT-based solve to avoid forming an explicit inverse on
         // ill-conditioned matrices.
         const Eigen::Matrix3d Sigma_z = cov_inv.ldlt().solve(Eigen::Matrix3d::Identity());
-        accum_3x6(Ji, Sigma_z);
+        accum_3x6(jacobian_point(R, pr.local), Sigma_z);
     }
 
     // Other 3-D residual pairings: fall back to isotropic noise.
     for (const auto& pr : in.paired_pt2ln)
     {
-        mrpt::math::CMatrixFixed<double, 3, 12> J1;
-        (void)mp2p_icp::error_point2line(pr, pose, J1);
-        const J36 Ji = J1.asEigen() * dDexpe_de.asEigen();
-        accum_3x6(Ji, Sigma_iso_pt2pt);
+        accum_3x6(jacobian_pt2ln(R, pr), Sigma_iso_pt2pt);
     }
     for (const auto& pr : in.paired_pt2pl)
     {
-        mrpt::math::CMatrixFixed<double, 3, 12> J1;
-        (void)mp2p_icp::error_point2plane(pr, pose, J1);
-        const J36 Ji = J1.asEigen() * dDexpe_de.asEigen();
-        accum_3x6(Ji, Sigma_iso_pt2pt);
+        accum_3x6(jacobian_pt2pl(R, pr), Sigma_iso_pt2pt);
     }
     for (const auto& pr : in.paired_pl2pl)
     {
-        mrpt::math::CMatrixFixed<double, 3, 12> J1;
-        (void)mp2p_icp::error_plane2plane(pr, pose, J1);
-        const J36 Ji = J1.asEigen() * dDexpe_de.asEigen();
         // Plane-normal residual is dimensionless; treat with unit-noise
         // approximation. (ln2ln pairings are intentionally skipped here.)
-        accum_3x6(Ji, Eigen::Matrix3d::Identity());
+        accum_3x6(jacobian_pl2pl(R, pr), Eigen::Matrix3d::Identity());
     }
 
     // Sandwich cov = H^{-1} M H^{-1}, computed via two LDLT solves on H.
@@ -299,6 +427,9 @@ mrpt::math::CMatrixDouble66 mp2p_icp::covariance(
     {
         case CovarianceParameters::Method::InverseHessian:
             cov = covariance_inverse_hessian(in, finalAlignSolution, param);
+            break;
+        case CovarianceParameters::Method::InverseHessianNumeric:
+            cov = covariance_inverse_hessian_numeric(in, finalAlignSolution, param);
             break;
         case CovarianceParameters::Method::Censi3D:
             cov = covariance_censi3d(in, finalAlignSolution, param);
