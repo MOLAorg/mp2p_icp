@@ -33,6 +33,8 @@
 #include <limits>
 #include <memory>
 
+#include "tangent_jacobians.h"
+
 #if defined(MP2P_HAS_TBB)
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_reduce.h>
@@ -42,6 +44,12 @@ using namespace mp2p_icp;
 
 namespace
 {
+using internal::J36;
+using internal::jacobian_pl2pl;
+using internal::jacobian_point;
+using internal::jacobian_pt2ln;
+using internal::jacobian_pt2pl;
+
 #if defined(MP2P_HAS_TBB)
 /** Chunk length of the parallel accumulation of H, g and the cost.
  *
@@ -202,18 +210,6 @@ std::ostream* birgeStream()
     return s_file ? s_file.get() : nullptr;
 }
 
-/** Skew-symmetric matrix of a 3-vector, i.e. [v]_x such that [v]_x·w = v × w */
-Eigen::Matrix3d skewSymmetric(const Eigen::Vector3d& v)
-{
-    Eigen::Matrix3d S;
-    // clang-format off
-    S <<     0, -v.z(),  v.y(),
-         v.z(),      0, -v.x(),
-        -v.y(),  v.x(),      0;
-    // clang-format on
-    return S;
-}
-
 /** Orthonormal basis (3x2) of the plane orthogonal to the unit vector u. */
 Eigen::Matrix<double, 3, 2> orthonormalComplement(const Eigen::Vector3d& u)
 {
@@ -332,8 +328,8 @@ bool mp2p_icp::optimal_tf_gauss_newton(
         Eigen::Matrix<double, 6, 1> g = Eigen::Matrix<double, 6, 1>::Zero();
         Eigen::Matrix<double, 6, 6> H = Eigen::Matrix<double, 6, 6>::Zero();
 
-        // (12x6 Jacobian)
-        const auto dDexpe_de = mrpt::poses::Lie::SE<3>::jacob_dDexpe_de(result.optimalPose);
+        // Closed-form tangent Jacobians, see tangent_jacobians.h:
+        const Eigen::Matrix3d R = result.optimalPose.getRotationMatrix().asEigen();
 
         double errNormSqr = 0;
 
@@ -375,10 +371,9 @@ bool mp2p_icp::optimal_tf_gauss_newton(
                 for (size_t idx_pt = r.begin(); idx_pt < r.end(); idx_pt++)
                 {
                     // Error:
-                    const auto&                             p = in.paired_pt2pt[idx_pt];
-                    mrpt::math::CMatrixFixed<double, 3, 12> J1;
-                    mrpt::math::CVectorFixedDouble<3>       ret =
-                        mp2p_icp::error_point2point(p.local, p.global, result.optimalPose, J1);
+                    const auto&                       p = in.paired_pt2pt[idx_pt];
+                    mrpt::math::CVectorFixedDouble<3> ret =
+                        mp2p_icp::error_point2point(p.local, p.global, result.optimalPose);
 
                     // Apply robust kernel? (optionally prior-referenced)
                     double weight = w.pt2pt, retSqrNorm = ret.asEigen().squaredNorm();
@@ -395,9 +390,10 @@ bool mp2p_icp::optimal_tf_gauss_newton(
                     const Eigen::Vector3d err_i = ret.asEigen();
                     errNormSqr_local += weight * retSqrNorm;
 
-                    const Eigen::Matrix<double, 3, 6> Ji = J1.asEigen() * dDexpe_de.asEigen();
-                    g_local.noalias() += weight * Ji.transpose() * err_i;
-                    H_local.noalias() += weight * Ji.transpose() * Ji;
+                    const J36                         Ji  = jacobian_point(R, p.local);
+                    const Eigen::Matrix<double, 6, 3> wJt = weight * Ji.transpose();
+                    g_local.noalias() += wJt * err_i;
+                    H_local.noalias() += wJt * Ji;
                 }
                 return res;
             });
@@ -410,10 +406,9 @@ bool mp2p_icp::optimal_tf_gauss_newton(
         for (size_t idx_pt = 0; idx_pt < nPt2Pt; idx_pt++)
         {
             // Error:
-            const auto&                             p = in.paired_pt2pt[idx_pt];
-            mrpt::math::CMatrixFixed<double, 3, 12> J1;
-            mrpt::math::CVectorFixedDouble<3>       ret =
-                mp2p_icp::error_point2point(p.local, p.global, result.optimalPose, J1);
+            const auto&                       p = in.paired_pt2pt[idx_pt];
+            mrpt::math::CVectorFixedDouble<3> ret =
+                mp2p_icp::error_point2point(p.local, p.global, result.optimalPose);
 
             // Apply robust kernel? (optionally prior-referenced)
             double weight = w.pt2pt, retSqrNorm = ret.asEigen().squaredNorm();
@@ -430,9 +425,10 @@ bool mp2p_icp::optimal_tf_gauss_newton(
             const Eigen::Vector3d err_i = ret.asEigen();
             errNormSqr += weight * retSqrNorm;
 
-            const Eigen::Matrix<double, 3, 6> Ji = J1.asEigen() * dDexpe_de.asEigen();
-            g.noalias() += weight * Ji.transpose() * err_i;
-            H.noalias() += weight * Ji.transpose() * Ji;
+            const J36                         Ji  = jacobian_point(R, p.local);
+            const Eigen::Matrix<double, 6, 3> wJt = weight * Ji.transpose();
+            g.noalias() += wJt * err_i;
+            H.noalias() += wJt * Ji;
         }
 #endif
 
@@ -455,11 +451,10 @@ bool mp2p_icp::optimal_tf_gauss_newton(
                     for (size_t idx_pairing = r.begin(); idx_pairing < r.end(); idx_pairing++)
                     {
                         // Error:
-                        const auto&                             p = in.paired_cov2cov[idx_pairing];
-                        mrpt::math::CMatrixFixed<double, 3, 12> J1;
+                        const auto& p = in.paired_cov2cov[idx_pairing];
 
                         mrpt::math::CVectorFixedDouble<3> ret =
-                            mp2p_icp::error_point2point(p.local, p.global, result.optimalPose, J1);
+                            mp2p_icp::error_point2point(p.local, p.global, result.optimalPose);
 
                         const Eigen::Matrix3d cov_inv = p.cov_inv.asEigen().cast<double>();
 
@@ -480,11 +475,12 @@ bool mp2p_icp::optimal_tf_gauss_newton(
                         const Eigen::Vector3d err_i = ret.asEigen();
                         errNormSqr_local += weight * retSqrNorm;
 
-                        const Eigen::Matrix<double, 3, 6> Ji = J1.asEigen() * dDexpe_de.asEigen();
+                        const J36 Ji = jacobian_point(R, p.local);
 
                         // Whitening: multiply times \Sigma^{-1/2}
-                        g_local.noalias() += weight * Ji.transpose() * cov_inv * err_i;
-                        H_local.noalias() += weight * Ji.transpose() * cov_inv * Ji;
+                        const Eigen::Matrix<double, 6, 3> wJtW = weight * Ji.transpose() * cov_inv;
+                        g_local.noalias() += wJtW * err_i;
+                        H_local.noalias() += wJtW * Ji;
                     }
                     return res;
                 });
@@ -497,11 +493,10 @@ bool mp2p_icp::optimal_tf_gauss_newton(
         for (size_t idx_pairing = 0; idx_pairing < nCov2Cov; idx_pairing++)
         {
             // Error:
-            const auto&                             p = in.paired_cov2cov[idx_pairing];
-            mrpt::math::CMatrixFixed<double, 3, 12> J1;
+            const auto& p = in.paired_cov2cov[idx_pairing];
 
             mrpt::math::CVectorFixedDouble<3> ret =
-                mp2p_icp::error_point2point(p.local, p.global, result.optimalPose, J1);
+                mp2p_icp::error_point2point(p.local, p.global, result.optimalPose);
 
             const Eigen::Matrix3d cov_inv = p.cov_inv.asEigen().cast<double>();
 
@@ -521,11 +516,12 @@ bool mp2p_icp::optimal_tf_gauss_newton(
             const Eigen::Vector3d err_i = ret.asEigen();
             chi2_cc += weight * retSqrNorm;
 
-            const Eigen::Matrix<double, 3, 6> Ji = J1.asEigen() * dDexpe_de.asEigen();
+            const J36 Ji = jacobian_point(R, p.local);
 
             // Whitening: multiply by Σ^{-1/2}
-            g_cc.noalias() += weight * Ji.transpose() * cov_inv * err_i;
-            H_cc.noalias() += weight * Ji.transpose() * cov_inv * Ji;
+            const Eigen::Matrix<double, 6, 3> wJtW = weight * Ji.transpose() * cov_inv;
+            g_cc.noalias() += wJtW * err_i;
+            H_cc.noalias() += wJtW * Ji;
         }
 #endif
         // Generalized-Bayes / Birge-ratio scaling of the cov2cov data block,
@@ -560,10 +556,9 @@ bool mp2p_icp::optimal_tf_gauss_newton(
         for (size_t idx_pt = 0; idx_pt < nPt2Ln; idx_pt++)
         {
             // Error
-            const auto&                             p = in.paired_pt2ln[idx_pt];
-            mrpt::math::CMatrixFixed<double, 3, 12> J1;
-            mrpt::math::CVectorFixedDouble<3>       ret =
-                mp2p_icp::error_point2line(p, result.optimalPose, J1);
+            const auto&                       p = in.paired_pt2ln[idx_pt];
+            mrpt::math::CVectorFixedDouble<3> ret =
+                mp2p_icp::error_point2line(p, result.optimalPose);
 
             // Apply robust kernel? (optionally prior-referenced)
             double weight = w.pt2ln, retSqrNorm = ret.asEigen().squaredNorm();
@@ -578,15 +573,17 @@ bool mp2p_icp::optimal_tf_gauss_newton(
             const Eigen::Vector3d err_i = ret.asEigen();
             errNormSqr += weight * retSqrNorm;
 
-            const Eigen::Matrix<double, 3, 6> Ji = J1.asEigen() * dDexpe_de.asEigen();
-            g.noalias() += weight * Ji.transpose() * err_i;
-            H.noalias() += weight * Ji.transpose() * Ji;
+            const J36                         Ji  = jacobian_pt2ln(R, p);
+            const Eigen::Matrix<double, 6, 3> wJt = weight * Ji.transpose();
+            g.noalias() += wJt * err_i;
+            H.noalias() += wJt * Ji;
         }
 
         //
         // ============== Line-to-Line ===============
         //
-        // Minimum angle to approach zero
+        // Line-to-line keeps the generic 4x12 Jacobian times d(D exp(e))/de:
+        const auto dDexpe_de = mrpt::poses::Lie::SE<3>::jacob_dDexpe_de(result.optimalPose);
         for (size_t idx_ln = 0; idx_ln < nLn2Ln; idx_ln++)
         {
             const auto&                             p = in.paired_ln2ln[idx_ln];
@@ -625,10 +622,9 @@ bool mp2p_icp::optimal_tf_gauss_newton(
                 for (size_t idx_pl = r.begin(); idx_pl < r.end(); idx_pl++)
                 {
                     // Error:
-                    const auto&                             p = in.paired_pt2pl[idx_pl];
-                    mrpt::math::CMatrixFixed<double, 3, 12> J1;
-                    mrpt::math::CVectorFixedDouble<3>       ret =
-                        mp2p_icp::error_point2plane(p, result.optimalPose, J1);
+                    const auto&                       p = in.paired_pt2pl[idx_pl];
+                    mrpt::math::CVectorFixedDouble<3> ret =
+                        mp2p_icp::error_point2plane(p, result.optimalPose);
 
                     // Apply robust kernel? (optionally prior-referenced)
                     double weight = w.pt2pl, retSqrNorm = ret.asEigen().squaredNorm();
@@ -644,9 +640,10 @@ bool mp2p_icp::optimal_tf_gauss_newton(
                     const Eigen::Vector3d err_i = ret.asEigen();
                     errNormSqr_local += weight * retSqrNorm;
 
-                    const Eigen::Matrix<double, 3, 6> Ji = J1.asEigen() * dDexpe_de.asEigen();
-                    g_local.noalias() += weight * Ji.transpose() * err_i;
-                    H_local.noalias() += weight * Ji.transpose() * Ji;
+                    const J36                         Ji  = jacobian_pt2pl(R, p);
+                    const Eigen::Matrix<double, 6, 3> wJt = weight * Ji.transpose();
+                    g_local.noalias() += wJt * err_i;
+                    H_local.noalias() += wJt * Ji;
                 }
                 return res;
             });
@@ -659,10 +656,9 @@ bool mp2p_icp::optimal_tf_gauss_newton(
         for (size_t idx_pl = 0; idx_pl < nPt2Pl; idx_pl++)
         {
             // Error:
-            const auto&                             p = in.paired_pt2pl[idx_pl];
-            mrpt::math::CMatrixFixed<double, 3, 12> J1;
-            mrpt::math::CVectorFixedDouble<3>       ret =
-                mp2p_icp::error_point2plane(p, result.optimalPose, J1);
+            const auto&                       p = in.paired_pt2pl[idx_pl];
+            mrpt::math::CVectorFixedDouble<3> ret =
+                mp2p_icp::error_point2plane(p, result.optimalPose);
 
             // Apply robust kernel? (optionally prior-referenced)
             double weight = w.pt2pl, retSqrNorm = ret.asEigen().squaredNorm();
@@ -677,9 +673,10 @@ bool mp2p_icp::optimal_tf_gauss_newton(
             const Eigen::Vector3d err_i = ret.asEigen();
             errNormSqr += weight * retSqrNorm;
 
-            const Eigen::Matrix<double, 3, 6> Ji = J1.asEigen() * dDexpe_de.asEigen();
-            g.noalias() += weight * Ji.transpose() * err_i;
-            H.noalias() += weight * Ji.transpose() * Ji;
+            const J36                         Ji  = jacobian_pt2pl(R, p);
+            const Eigen::Matrix<double, 6, 3> wJt = weight * Ji.transpose();
+            g.noalias() += wJt * err_i;
+            H.noalias() += wJt * Ji;
         }
 #endif
 
@@ -688,10 +685,9 @@ bool mp2p_icp::optimal_tf_gauss_newton(
         for (size_t idx_pl = 0; idx_pl < nPl2Pl; idx_pl++)
         {
             // Error term:
-            const auto&                             p = in.paired_pl2pl[idx_pl];
-            mrpt::math::CMatrixFixed<double, 3, 12> J1;
-            mrpt::math::CVectorFixedDouble<3>       ret =
-                mp2p_icp::error_plane2plane(p, result.optimalPose, J1);
+            const auto&                       p = in.paired_pl2pl[idx_pl];
+            mrpt::math::CVectorFixedDouble<3> ret =
+                mp2p_icp::error_plane2plane(p, result.optimalPose);
 
             // Apply robust kernel? (optionally prior-referenced)
             double weight = w.pl2pl, retSqrNorm = ret.asEigen().squaredNorm();
@@ -705,9 +701,10 @@ bool mp2p_icp::optimal_tf_gauss_newton(
             const Eigen::Vector3d err_i = ret.asEigen();
             errNormSqr += weight * retSqrNorm;
 
-            const Eigen::Matrix<double, 3, 6> Ji = J1.asEigen() * dDexpe_de.asEigen();
-            g.noalias() += weight * Ji.transpose() * err_i;
-            H.noalias() += weight * Ji.transpose() * Ji;
+            const J36                         Ji  = jacobian_pl2pl(R, p);
+            const Eigen::Matrix<double, 6, 3> wJt = weight * Ji.transpose();
+            g.noalias() += wJt * err_i;
+            H.noalias() += wJt * Ji;
         }
 
         // How much of the information is in the measurements, before the
@@ -768,13 +765,11 @@ bool mp2p_icp::optimal_tf_gauss_newton(
         {
             const auto& [B, u_b] = *gravityBasis;
 
-            const Eigen::Matrix3d R = result.optimalPose.getRotationMatrix().asEigen();
-
             const Eigen::Vector2d r_g = B.transpose() * (R * u_b);
 
             // 2x6 Jacobian: [ 0 (translation) | -B^T·R·[u_b]_x (rotation) ]
             Eigen::Matrix<double, 2, 6> Jg = Eigen::Matrix<double, 2, 6>::Zero();
-            Jg.block<2, 3>(0, 3).noalias() = -B.transpose() * R * skewSymmetric(u_b);
+            Jg.block<2, 3>(0, 3).noalias() = -B.transpose() * R * internal::skew(u_b);
 
             const double w_g =
                 1.0 / (gnParams.gravityPrior->sigma_rad * gnParams.gravityPrior->sigma_rad);
