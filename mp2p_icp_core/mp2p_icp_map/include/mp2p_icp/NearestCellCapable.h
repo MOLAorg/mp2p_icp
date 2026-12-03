@@ -88,9 +88,12 @@ class NearestCellCapable
         const CellRef* cell = nullptr;
 
         /** Whether the map holds statistics where it looked (the own cell or,
-         *  with the fallback, a neighbor), active or not. No cell but support
-         *  means the query fell on a part of the map that is not mature yet;
-         *  no support means it fell outside the map. */
+         *  with the fallback, any of the neighbors searched), active or not,
+         *  and whether or not one was close enough to be returned. No cell but
+         *  support means the query fell next to statistics it cannot be paired
+         *  with yet (not mature, or no active one close enough), so a matcher
+         *  can leave it out of its pairing ratio; no support means it fell
+         *  outside the map. */
         bool supported = false;
 
         /** Whether `cell` is a neighbor of the query's own cell. */

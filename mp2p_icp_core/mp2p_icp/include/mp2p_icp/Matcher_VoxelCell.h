@@ -41,13 +41,16 @@ namespace mp2p_icp
  * What x is, and its own variance S (rotated to the map frame), is set by
  * `scan_side`:
  *
- * | scan_side    | x                    | S                         |
- * |--------------|----------------------|---------------------------|
- * | `points`     | each point           | 0                         |
- * | `point_covs` | each point           | its `cov_*` point fields  |
- * | `cells`      | each scan cell mean  | the scan cell covariance  |
+ * | scan_side    | x          | S                         |
+ * |--------------|------------|---------------------------|
+ * | `points`     | each point | 0                         |
+ * | `point_covs` | each point | its `cov_*` point fields  |
  *
- * One formula serves all of them (see pair_information()):
+ * In `point_covs`, a point whose six fields are zero (FilterPointCovariances
+ * writes that when it finds fewer than `min_neighbors` neighbors) has S = 0
+ * and is paired exactly as in `points`.
+ *
+ * One formula serves both (see pair_information()):
  *  - plane cell:    Omega = n n^T / (lambda0 + sigma^2 + n^T S n) + delta I
  *  - Gaussian cell: Omega = (Sigma + sigma^2 I + S)^-1 + delta I
  *
@@ -139,7 +142,7 @@ class Matcher_VoxelCell : public Matcher
         const NearestCellCapable::CellRef& cell, const mrpt::math::CMatrixDouble33& scanCovInMap,
         double residualSigma, double informationFloor);
 
-    /** A scan entity to pair: a point or a cell mean in the local frame, with
+    /** A scan entity to pair: a point in the local frame, with
      *  its own covariance (upper triangle xx, xy, xz, yy, yz, zz), if any. */
     struct ScanEntity
     {
