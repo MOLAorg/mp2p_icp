@@ -210,6 +210,9 @@ std::ostream* birgeStream()
     return s_file ? s_file.get() : nullptr;
 }
 
+/** Per-thread storage of gauss_newton_diagnostics(). */
+thread_local GaussNewtonDiagnostics tlsGaussNewtonDiagnostics;
+
 /** Orthonormal basis (3x2) of the plane orthogonal to the unit vector u. */
 Eigen::Matrix<double, 3, 2> orthonormalComplement(const Eigen::Vector3d& u)
 {
@@ -311,6 +314,8 @@ bool mp2p_icp::optimal_tf_gauss_newton(
         const Eigen::Vector3d u_m = u_m_raw.normalized();
         gravityBasis = std::make_pair(orthonormalComplement(u_m), u_b_raw.normalized());
     }
+
+    tlsGaussNewtonDiagnostics.calls++;
 
     const auto nPt2Pt   = in.paired_pt2pt.size();
     const auto nCov2Cov = in.paired_cov2cov.size();
@@ -542,6 +547,26 @@ bool mp2p_icp::optimal_tf_gauss_newton(
             H.noalias() += cc_scale * H_cc;
             g.noalias() += cc_scale * g_cc;
             errNormSqr += cc_scale * chi2_cc;
+
+            auto& diag = tlsGaussNewtonDiagnostics;
+            if (diag.inner_iterations == 0)
+            {
+                diag.first_kappa = kappa;
+            }
+            diag.inner_iterations++;
+            if (birgeActive)
+            {
+                diag.birge_active_iterations++;
+                if (kappa > 1.0)
+                {
+                    diag.birge_above_one_iterations++;
+                }
+            }
+            diag.last_kappa        = kappa;
+            diag.max_kappa         = std::max(diag.max_kappa, kappa);
+            diag.last_chi2_cov2cov = chi2_cc;
+            diag.last_dof_cov2cov  = dof;
+            diag.last_n_cov2cov    = nCov2Cov;
 
             if (auto* bs = birgeStream(); bs)
             {
@@ -850,4 +875,11 @@ bool mp2p_icp::optimal_tf_gauss_newton(
     return true;
 
     MRPT_END
+}
+
+void mp2p_icp::gauss_newton_diagnostics_reset() { tlsGaussNewtonDiagnostics = {}; }
+
+mp2p_icp::GaussNewtonDiagnostics mp2p_icp::gauss_newton_diagnostics()
+{
+    return tlsGaussNewtonDiagnostics;
 }
