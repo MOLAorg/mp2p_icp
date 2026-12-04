@@ -27,6 +27,9 @@
 #include <mp2p_icp/robust_kernels.h>
 #include <mrpt/poses/CPose3DPDFGaussianInf.h>
 
+/** Defined when gauss_newton_diagnostics() is available. */
+#define MP2P_ICP_HAS_GAUSS_NEWTON_DIAGNOSTICS 1
+
 namespace mp2p_icp
 {
 /** \addtogroup  mp2p_icp_grp
@@ -131,6 +134,41 @@ struct OptimalTF_GN_Parameters
 [[nodiscard]] bool optimal_tf_gauss_newton(
     const Pairings& in, OptimalTF_Result& result,
     const OptimalTF_GN_Parameters& gnParams = OptimalTF_GN_Parameters());
+
+/** Read-only statistics of the optimal_tf_gauss_newton() calls made by the
+ *  calling thread since the last gauss_newton_diagnostics_reset(). Meant for
+ *  diagnostics: how much the Birge ratio rescales the cov2cov block against
+ *  the prior, which is not observable from the solution. Collecting them never
+ *  changes a solve.
+ */
+struct GaussNewtonDiagnostics
+{
+    /** Number of optimal_tf_gauss_newton() calls. */
+    size_t calls = 0;
+    /** Number of inner Gauss-Newton iterations, over all calls. */
+    size_t inner_iterations = 0;
+    /** Inner iterations where the Birge ratio was active (prior present). */
+    size_t birge_active_iterations = 0;
+    /** Inner iterations where the Birge ratio was active and above 1. */
+    size_t birge_above_one_iterations = 0;
+    /** Birge ratio of the first and the last inner iteration (1 if inactive). */
+    double first_kappa = 1.0;
+    double last_kappa  = 1.0;
+    /** Largest Birge ratio over all inner iterations. */
+    double max_kappa = 1.0;
+    /** Robust-weighted chi-square of the cov2cov block, its degrees of
+     *  freedom and pairing count, on the last inner iteration. */
+    double last_chi2_cov2cov = 0;
+    double last_dof_cov2cov  = 0;
+    size_t last_n_cov2cov    = 0;
+};
+
+/** Clears the statistics returned by gauss_newton_diagnostics() for the
+ *  calling thread. */
+void gauss_newton_diagnostics_reset();
+
+/** Statistics of the calls made by the calling thread since the last reset. */
+GaussNewtonDiagnostics gauss_newton_diagnostics();
 
 /** @} */
 

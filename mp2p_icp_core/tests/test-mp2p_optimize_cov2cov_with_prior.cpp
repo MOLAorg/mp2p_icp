@@ -95,10 +95,19 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
             gnParams.cov2cov_auto_balance_with_prior = false;
             gnParams.maxInnerLoopIterations          = 20;
 
+            mp2p_icp::gauss_newton_diagnostics_reset();
             mp2p_icp::OptimalTF_Result result;
             ASSERT_(mp2p_icp::optimal_tf_gauss_newton(pairings, result, gnParams));
             poseNoBalance = result.optimalPose;
             std::cout << "[no-balance] pose: " << poseNoBalance << "\n";
+
+            // Balancing off: the diagnostics see the calls, but no Birge ratio.
+            const auto diag = mp2p_icp::gauss_newton_diagnostics();
+            ASSERT_EQUAL_(diag.calls, 1U);
+            ASSERT_GE_(diag.inner_iterations, 1U);
+            ASSERT_EQUAL_(diag.birge_active_iterations, 0U);
+            ASSERT_EQUAL_(diag.last_kappa, 1.0);
+            ASSERT_EQUAL_(diag.last_n_cov2cov, N);
         }
 
         // Case B: auto-balance ENABLED (default) → prior is respected.
@@ -109,10 +118,23 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
             gnParams.prior                  = prior;
             gnParams.maxInnerLoopIterations = 20;
 
+            mp2p_icp::gauss_newton_diagnostics_reset();
             mp2p_icp::OptimalTF_Result result;
             ASSERT_(mp2p_icp::optimal_tf_gauss_newton(pairings, result, gnParams));
             poseBalanced = result.optimalPose;
             std::cout << "[balanced ] pose: " << poseBalanced << "\n";
+
+            // The modeled per-pair noise is ~30x too small, so kappa must be
+            // active and above one on every inner iteration.
+            const auto diag = mp2p_icp::gauss_newton_diagnostics();
+            std::cout << "[balanced ] kappa first=" << diag.first_kappa
+                      << " last=" << diag.last_kappa << " max=" << diag.max_kappa << "\n";
+            ASSERT_EQUAL_(diag.calls, 1U);
+            ASSERT_EQUAL_(diag.birge_active_iterations, diag.inner_iterations);
+            ASSERT_EQUAL_(diag.birge_above_one_iterations, diag.inner_iterations);
+            ASSERT_GT_(diag.last_kappa, 1.0);
+            ASSERT_GE_(diag.max_kappa, diag.last_kappa);
+            ASSERT_NEAR_(diag.last_kappa, diag.last_chi2_cov2cov / diag.last_dof_cov2cov, 1e-9);
         }
 
         const double dxNoBalance = std::abs(poseNoBalance.x() - priorMean.x());
