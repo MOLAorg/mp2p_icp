@@ -1,0 +1,173 @@
+/*               _
+ _ __ ___   ___ | | __ _
+| '_ ` _ \ / _ \| |/ _` | Modular Optimization framework for
+| | | | | | (_) | | (_| | Localization and mApping (MOLA)
+|_| |_| |_|\___/|_|\__,_| https://github.com/MOLAorg/mola
+
+ A repertory of multi primitive-to-primitive (MP2P) ICP algorithms
+ and map building tools. mp2p_icp is part of MOLA.
+
+ Copyright (C) 2018-2026 Jose Luis Blanco, University of Almeria,
+                         and individual contributors.
+ SPDX-License-Identifier: BSD-3-Clause
+*/
+/**
+ * @file   Matcher_VoxelCell.h
+ * @brief  Pairs scan points or cells with the cells of a statistics map
+ * @author Jose Luis Blanco Claraco
+ * @date   Dec 2, 2026
+ */
+#pragma once
+
+#include <mp2p_icp/Matcher.h>
+#include <mp2p_icp/NearestCellCapable.h>
+#include <mrpt/math/CMatrixFixed.h>
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace mp2p_icp
+{
+/** Pairs the current scan with the cells of a map of surface statistics.
+ *
+ * The global layer must implement mp2p_icp::NearestCellCapable (e.g.
+ * mola::VoxelStatsMap). Each scan entity x is looked up in the map; the cell it
+ * falls in (or, optionally, the closest active neighbor) gives a cov2cov
+ * pairing `{global: cell mean, local: x, cov_inv: weight * Omega}`, so the
+ * Gauss-Newton solver and its robust kernel take it unchanged.
+ *
+ * What x is, and its own variance S (rotated to the map frame), is set by
+ * `scan_side`:
+ *
+ * | scan_side    | x          | S                         |
+ * |--------------|------------|---------------------------|
+ * | `points`     | each point | 0                         |
+ * | `point_covs` | each point | its `cov_*` point fields  |
+ *
+ * In `point_covs`, a point whose six fields are zero (FilterPointCovariances
+ * writes that when it finds fewer than `min_neighbors` neighbors) has S = 0
+ * and is paired exactly as in `points`.
+ *
+ * One formula serves both (see pair_information()):
+ *  - plane cell:    Omega = n n^T / (lambda0 + sigma^2 + n^T S n) + delta I
+ *  - Gaussian cell: Omega = (Sigma + sigma^2 I + S)^-1 + delta I
+ *
+ * with sigma = `residual_sigma` and delta = `information_floor`. Every term is
+ * metric (m^2), so Omega is an inverse variance. S is only ever added to the
+ * map cell's variance, never inverted alone, so a thin or degenerate scan
+ * covariance is harmless. With S = 0 the residual is the point-to-distribution
+ * one of CIO-LIO's covariance-informed cells.
+ *
+ * The mode is explicit, not deduced from the layer: a local layer that does
+ * not match it is an error.
+ *
+ * Scan entities that fall on map cells that exist but are not active yet
+ * (too few scans or points) are neither paired nor counted in
+ * `potential_pairings`, so the paired ratio (QualityEvaluator_PairedRatio)
+ * measures the part of the scan that can be judged: a young map is not taken
+ * for a bad registration, while a scan landing outside the map still is.
+ *
+ * Diagnostics: if the environment variable `MP2P_ICP_VOXELCELL_FILE` names a
+ * writable file, one line per call is appended with the pairing counts (own
+ * cell, neighbor, immature, outside the map), the plane/Gaussian split, and
+ * the information and Mahalanobis distances of the pairings. Off by default;
+ * it does not change the pairings.
+ *
+ * \ingroup mp2p_icp_grp
+ */
+class Matcher_VoxelCell : public Matcher
+{
+    DEFINE_MRPT_OBJECT(Matcher_VoxelCell, mp2p_icp)
+
+   public:
+    Matcher_VoxelCell() = default;
+
+    /** What is paired with each map cell. */
+    enum class ScanSide : uint8_t
+    {
+        /** Plain points of the local layer: S = 0. */
+        Points = 0,
+
+        /** Points of the local layer with their own covariances, in the
+         *  `cov_xx`...`cov_zz` fields (mp2p_icp_filters::FilterPointCovariances). */
+        PointCovs = 1,
+    };
+
+    /** Pairs of {global, local} layers to match. */
+    std::vector<std::pair<std::string, std::string>> layer_matches;
+
+    ScanSide scan_side = ScanSide::Points;
+
+    /** Scale of every pairing's information. */
+    double weight = 1.0;
+
+    /** Point noise sigma [m], added to the cell variance. */
+    double residual_sigma = 0.01;
+
+    /** Isotropic information [m^-2] added to every pairing. */
+    double information_floor = 1e-3;
+
+    /** If the own cell is not active, try its 26 neighbors. */
+    bool neighbor_fallback = true;
+
+    /** If >0, drop pairings whose Mahalanobis distance (before `weight`)
+     *  exceeds this [sigmas]. */
+    double max_mahalanobis = 0;
+
+    /** If >0, every pairing's information is further scaled by
+     *  `pairs_reference_count / N`, N the number of pairings of each layer
+     *  match, so the total information of the block does not depend on how
+     *  many pairings the scan side produces. Note that the solver's robust
+     *  kernel sees this scale too. */
+    uint32_t pairs_reference_count = 0;
+
+    /** When TBB is enabled, the grain size of the parallel loop. */
+    uint32_t parallelization_grain_size = 512;
+
+    /** Parameters (all optional, except `layerMatches`):
+     *  - `layerMatches`: sequence of `{global: "name", local: "name"}`.
+     *  - `scan_side`: `points` (default), `point_covs`.
+     *  - `weight`, `residual_sigma`, `information_floor`,
+     *    `neighbor_fallback`, `max_mahalanobis`, `pairs_reference_count`,
+     *    `parallelization_grain_size`: see the fields above.
+     */
+    void initialize(const mrpt::containers::yaml& params) override;
+
+    /** The information of a pairing with `cell`, given the scan-side
+     *  covariance already rotated to the map frame (zero for none), before
+     *  `weight` and `pairs_reference_count`. */
+    [[nodiscard]] static mrpt::math::CMatrixDouble33 pair_information(
+        const NearestCellCapable::CellRef& cell, const mrpt::math::CMatrixDouble33& scanCovInMap,
+        double residualSigma, double informationFloor);
+
+    /** A scan entity to pair: a point in the local frame, with
+     *  its own covariance (upper triangle xx, xy, xz, yy, yz, zz), if any. */
+    struct ScanEntity
+    {
+        mrpt::math::TPoint3Df local;
+        float                 cov[6] = {0, 0, 0, 0, 0, 0};
+        bool                  hasCov = false;
+        uint32_t              idx    = 0;
+    };
+
+   protected:
+    bool impl_match(
+        const metric_map_t& pcGlobal, const metric_map_t& pcLocal,
+        const mrpt::poses::CPose3D& localPose, const MatchContext& mc, MatchState& ms,
+        Pairings& out) const override;
+
+   private:
+    /** Collects the scan entities of a local layer, according to `scan_side`. */
+    void collect_scan_entities(
+        const mrpt::maps::CMetricMap& localLayer, const std::string& localLayerName,
+        std::vector<ScanEntity>& entities) const;
+
+    /** Pairs each entity with the map and appends the pairings to `out`. */
+    void pair_entities(
+        const NearestCellCapable& map, const std::vector<ScanEntity>& entities,
+        const mrpt::poses::CPose3D& localPose, uint32_t icpIteration, Pairings& out) const;
+};
+
+}  // namespace mp2p_icp

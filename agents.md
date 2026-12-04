@@ -85,6 +85,16 @@ shared with `Censi3D` and the GN solver) and must match `InverseHessianNumeric`,
 finite-difference reference: `test-mp2p_covariance_analytic`. The GN solver's normal equations
 must match the generic `3x12 * jacob_dDexpe_de()` product: `test-mp2p_gn_tangent_jacobians`.
 
+**Cell maps (`Matcher_VoxelCell`):** a global layer implementing `NearestCellCapable`
+(`mp2p_icp_map`; e.g. `mola::VoxelStatsMap`) offers per-cell plane or Gaussian models in metric
+units; the matcher emits ordinary cov2cov pairings (cell mean, scan entity, information), so the
+GN solver and its kernel take them unchanged. `scan_side` is an explicit mode, checked against the
+local layer. All scan sides share `pair_information()`: plane `n n^T/(l0+s^2+n^T S n)+dI`, Gaussian
+`(C+s^2 I+S)^-1+dI`; S=0 is CIO-LIO's residual. Guarded by `test-mp2p_matcher_voxel_cell`.
+Scan sides: `points` (S=0); `point_covs` (per-point `cov_*` fields from
+`FilterPointCovariances`, metric k-NN covariances). Optional per-call diagnostics:
+`MP2P_ICP_VOXELCELL_FILE`.
+
 ## Filter pipeline
 
 Filters are chained and applied in-place to `metric_map_t`, configured via YAML
