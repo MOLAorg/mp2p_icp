@@ -20,7 +20,6 @@
  */
 #pragma once
 
-#include <mp2p_icp/GravityPrior.h>
 #include <mp2p_icp/OptimalTF_Result.h>
 #include <mp2p_icp/PairWeights.h>
 #include <mp2p_icp/Pairings.h>
@@ -59,15 +58,6 @@ struct OptimalTF_GN_Parameters
      * in that layout with mp2p_icp::information_ypr_to_tangent().
      */
     std::optional<mrpt::poses::CPose3DPDFGaussianInf> prior;
-
-    /** Optional gravity ("verticality") observation, INDEPENDENT of `prior`:
-     *  a yaw-free, rank-2 tilt constraint that never touches translation.
-     *  See mp2p_icp::GravityPrior for the residual and its properties.
-     *
-     *  Being a function of the current rotation, its linearization is rebuilt
-     *  at every Gauss-Newton iteration (unlike a fixed `prior` information).
-     */
-    std::optional<GravityPrior> gravityPrior;
 
     /** Minimum SE(3) change to stop iterating. */
     double minDelta = 1e-7;

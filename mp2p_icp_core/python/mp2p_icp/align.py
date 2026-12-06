@@ -66,7 +66,6 @@ def align(
     variables: Optional[Mapping[str, Any]] = None,
     parameters: Union[_core.Parameters, Mapping[str, Any], None] = None,
     prior: Any = None,
-    gravity_prior: Optional[_core.GravityPrior] = None,
     log: Optional[_core.LogRecord] = None,
     layer: str = _core.PT_LAYER_RAW,
     verbosity: str = "WARN",
@@ -89,7 +88,6 @@ def align(
         parameters: optional :class:`Parameters`, or a dict with some of their
             fields, overriding those of the configuration.
         prior: optional ``mrpt.poses.CPose3DPDFGaussianInf`` pose prior.
-        gravity_prior: optional :class:`GravityPrior`.
         log: optional :class:`LogRecord`, filled with this run.
         layer: layer name for inputs that are not MetricMaps. The bundled 3D
             configurations expect "raw".
@@ -136,6 +134,5 @@ def align(
         initial_guess,
         parameters=params,
         prior=prior,
-        gravity_prior=gravity_prior,
         log=log,
     )

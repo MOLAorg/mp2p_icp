@@ -150,8 +150,7 @@ void dumpHSpectrum(
     const double condM = evM[0] > 0 ? evM[5] / evM[0] : std::numeric_limits<double>::infinity();
     // How hard everything added AFTER the measurement block pulls back, in the
     // one unit that is comparable across frameworks: the share of the total
-    // information it contributes. That is the pose prior plus the rank-2
-    // gravity term, not the pose prior alone, hence the column name.
+    // information it contributes (the pose prior).
     const double traceReg = H.trace() - H_meas.trace();
     const double traceRatio =
         traceReg > 0 ? H_meas.trace() / traceReg : std::numeric_limits<double>::infinity();
@@ -171,26 +170,6 @@ void dumpHSpectrum(
 
 /** Per-thread storage of gauss_newton_diagnostics(). */
 thread_local GaussNewtonDiagnostics tlsGaussNewtonDiagnostics;
-
-/** Orthonormal basis (3x2) of the plane orthogonal to the unit vector u. */
-Eigen::Matrix<double, 3, 2> orthonormalComplement(const Eigen::Vector3d& u)
-{
-    // Seed with the canonical axis least aligned with u, for conditioning:
-    int seedAxis = 0;
-    u.cwiseAbs().minCoeff(&seedAxis);
-    Eigen::Vector3d seed = Eigen::Vector3d::Zero();
-    seed[seedAxis]       = 1.0;
-
-    Eigen::Vector3d b1 = u.cross(seed);
-    b1.normalize();
-    Eigen::Vector3d b2 = u.cross(b1);
-    b2.normalize();
-
-    Eigen::Matrix<double, 3, 2> B;
-    B.col(0) = b1;
-    B.col(1) = b2;
-    return B;
-}
 }  // namespace
 
 bool mp2p_icp::optimal_tf_gauss_newton(
@@ -198,10 +177,6 @@ bool mp2p_icp::optimal_tf_gauss_newton(
 {
     using std::size_t;
 
-    // Reset here, not only where it is written: `result` carries the running pose
-    // between calls, so a reused instance would otherwise report the share of an
-    // earlier solve that did have a gravity prior.
-    result.gravity_information_share = -1.0;
     result.measurement_information.setZero();
 
     MRPT_START
@@ -253,26 +228,6 @@ bool mp2p_icp::optimal_tf_gauss_newton(
                                : curSqrNorm;
         return robustSqrtWeightFunc(arg);
     };
-
-    // Gravity term: precompute the (rotation-independent) horizontal basis B
-    // of the plane orthogonal to the map-frame gravity direction, plus the
-    // normalized body-frame "up". Only the Jacobian below depends on the
-    // current rotation, so this part is hoisted out of the iteration loop.
-    std::optional<std::pair<Eigen::Matrix<double, 3, 2>, Eigen::Vector3d>> gravityBasis;
-    if (gnParams.gravityPrior.has_value())
-    {
-        const auto& gp = *gnParams.gravityPrior;
-        ASSERTMSG_(gp.sigma_rad > 0, "gravityPrior.sigma_rad must be >0");
-
-        const Eigen::Vector3d u_b_raw(gp.up_body.x, gp.up_body.y, gp.up_body.z);
-        const Eigen::Vector3d u_m_raw(gp.up_map.x, gp.up_map.y, gp.up_map.z);
-        ASSERTMSG_(
-            u_b_raw.norm() > 1e-6 && u_m_raw.norm() > 1e-6,
-            "gravityPrior up_body/up_map must be non-null vectors");
-
-        const Eigen::Vector3d u_m = u_m_raw.normalized();
-        gravityBasis = std::make_pair(orthonormalComplement(u_m), u_b_raw.normalized());
-    }
 
     tlsGaussNewtonDiagnostics.calls++;
 
@@ -692,50 +647,6 @@ bool mp2p_icp::optimal_tf_gauss_newton(
 
             g.noalias() += (df_de2.transpose() * priorInf.asEigen()) * err_i.asEigen();
             H.noalias() += (df_de2.transpose() * priorInf.asEigen()) * df_de2.asEigen();
-        }
-
-        // Gravity ("verticality") term: a rank-2, yaw-free tilt observation.
-        //
-        // Residual: the horizontal component of the predicted "up" vector,
-        //   r(R) = B^T · (R · u_b)  in R^2,
-        // with B (3x2) an orthonormal basis of the plane orthogonal to u_m.
-        // r = 0 exactly when R·u_b is parallel to u_m, i.e. when the solution
-        // is level; for small tilt ‖r‖ is the tilt angle [rad].
-        //
-        // The solver applies increments on the right, P <- P · Exp(eps), so
-        //   d(B^T · R · Exp(w) · u_b)/dw |w=0 = -B^T · R · [u_b]_x
-        // and translations do not enter the residual at all.
-        //
-        // Weighting is ISOTROPIC (1/sigma^2 · I_2): that is what makes the
-        // cost invariant to rotation about gravity. The induced 6x6
-        // information J^T·W·J then has rank 2, zero translation block, and
-        // null space exactly span(u_b) = rotation about the gravity axis,
-        // so yaw stays free at ANY attitude (not only near yaw=0).
-        if (gravityBasis.has_value())
-        {
-            const auto& [B, u_b] = *gravityBasis;
-
-            const Eigen::Vector2d r_g = B.transpose() * (R * u_b);
-
-            // 2x6 Jacobian: [ 0 (translation) | -B^T·R·[u_b]_x (rotation) ]
-            Eigen::Matrix<double, 2, 6> Jg = Eigen::Matrix<double, 2, 6>::Zero();
-            Jg.block<2, 3>(0, 3).noalias() = -B.transpose() * R * internal::skew(u_b);
-
-            const double w_g =
-                1.0 / (gnParams.gravityPrior->sigma_rad * gnParams.gravityPrior->sigma_rad);
-
-            const Eigen::Matrix<double, 6, 6> Hg = w_g * Jg.transpose() * Jg;
-
-            // How much of the rotational information this term actually
-            // supplies, against everything the pairs contribute to the same
-            // block. Sigma alone does not say: the pairs' contribution scales
-            // with their number and the square of their lever arms.
-            const double trRotPairs          = H.block<3, 3>(3, 3).trace();
-            const double trRotGrav           = Hg.block<3, 3>(3, 3).trace();
-            result.gravity_information_share = trRotGrav / std::max(1e-30, trRotPairs + trRotGrav);
-
-            g.noalias() += w_g * Jg.transpose() * r_g;
-            H.noalias() += Hg;
         }
 
         // ============ Termination criterion =============

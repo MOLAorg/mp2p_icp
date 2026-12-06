@@ -7,7 +7,6 @@ set(lib_name mp2p_icp) # we cannot use PROJECT_NAME here, since catkin requires 
 set(LIB_SRCS
   src/covariance.cpp
   src/errorTerms.cpp
-  src/GravityPrior.cpp
   src/IcpCovFeatures.cpp
   src/LearnedCovariance.cpp
   src/LearnedCovarianceEstimator.cpp

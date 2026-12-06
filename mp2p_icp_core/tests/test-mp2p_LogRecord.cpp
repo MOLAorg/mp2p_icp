@@ -21,7 +21,10 @@
 
 #include <mp2p_icp/LogRecord.h>
 #include <mrpt/core/exceptions.h>
+#include <mrpt/io/CMemoryStream.h>
 #include <mrpt/maps/CSimplePointsMap.h>
+#include <mrpt/math/matrix_serialization.h>
+#include <mrpt/serialization/CArchive.h>
 #include <mrpt/system/filesystem.h>
 
 #include <iostream>
@@ -127,6 +130,39 @@ void test_LogRecord_IO()
 
     std::cout << "[Test Passed] LogRecord File I/O\n";
 }
+
+void test_Results_BackwardCompatDeserialization()
+{
+    // Manually craft a v2-format stream (as produced while Results still had a
+    // gravity information share) to check that older icplog files can be read.
+    mrpt::io::CMemoryStream mem;
+    auto                    arch = mrpt::serialization::archiveFrom(mem);
+
+    mrpt::poses::CPose3DPDFGaussian optimalTf;
+    optimalTf.mean = mrpt::poses::CPose3D(1.0, 2.0, 3.0, 0, 0, 0);
+    mrpt::math::CMatrixDouble66 measInfo;
+    measInfo.setIdentity();
+
+    arch.WriteAs<uint8_t>(2);  // old serialization version
+    arch << optimalTf << 1.0 /*optimalScale*/;
+    arch.WriteAs<uint64_t>(7);  // nIterations
+    arch << static_cast<uint8_t>(IterTermReason::Stalled);
+    arch << 0.8;  // quality
+    Pairings().serializeTo(arch);
+    arch << 0.25;  // the removed gravity information share
+    arch << measInfo;
+
+    mem.Seek(0);
+    Results r;
+    arch >> r;
+
+    ASSERT_NEAR_(r.optimal_tf.mean.x(), 1.0, 1e-9);
+    ASSERT_EQUAL_(r.nIterations, 7ULL);
+    ASSERT_NEAR_(r.quality, 0.8, 1e-9);
+    ASSERT_NEAR_(r.measurement_information(0, 0), 1.0, 1e-9);
+
+    std::cout << "[Test Passed] Results backward-compat deserialization (v2)\n";
+}
 }  // namespace
 
 int main()
@@ -134,6 +170,7 @@ int main()
     try
     {
         test_LogRecord_IO();
+        test_Results_BackwardCompatDeserialization();
         return 0;
     }
     catch (const std::exception& e)
