@@ -147,8 +147,7 @@ std::string class_names_of(const mp2p_icp::ICP& icp)
 mp2p_icp::Results align(
     PyICP& self, const mp2p_icp::metric_map_t& local, const mp2p_icp::metric_map_t& global,
     const py::object& initialGuess, const mp2p_icp::Parameters* parameters,
-    const std::optional<mrpt::poses::CPose3DPDFGaussianInf>& prior,
-    const std::optional<mp2p_icp::GravityPrior>& gravityPrior, mp2p_icp::LogRecord* log)
+    const std::optional<mrpt::poses::CPose3DPDFGaussianInf>& prior, mp2p_icp::LogRecord* log)
 {
     const auto  initGuess = to_tpose3d(initialGuess);
     const auto& params    = parameters ? *parameters : *self.parameters;
@@ -200,12 +199,11 @@ mp2p_icp::Results align(
         py::gil_scoped_release nogil;
         if (log)
         {
-            self.icp->align(local, global, initGuess, params, result, prior, *log, gravityPrior);
+            self.icp->align(local, global, initGuess, params, result, prior, *log);
         }
         else
         {
-            self.icp->align(
-                local, global, initGuess, params, result, prior, std::nullopt, gravityPrior);
+            self.icp->align(local, global, initGuess, params, result, prior);
         }
     }
 
@@ -408,9 +406,6 @@ void init_icp(py::module_& m)
         .def_readwrite("terminationReason", &Results::terminationReason, "Why iterations ended")
         .def_readwrite("quality", &Results::quality, "Registration quality, in [0,1]")
         .def_readwrite("finalPairings", &Results::finalPairings, "Pairings of the last iteration")
-        .def_readwrite(
-            "gravity_information_share", &Results::gravity_information_share,
-            "Share of the rotational information from the gravity prior, <0 if none")
         .def(
             "__str__",
             [](const Results& r)
@@ -430,17 +425,6 @@ void init_icp(py::module_& m)
                            r.terminationReason)) +
                        ")";
             });
-
-    using mp2p_icp::GravityPrior;
-    py::class_<GravityPrior>(
-        m, "GravityPrior",
-        "Gravity ('verticality') observation for ICP: constrains roll and pitch only")
-        .def(py::init<>(), "Default: up=(0,0,1) in both frames, sigma 0.02 rad.")
-        .def_readwrite(
-            "up_body", &GravityPrior::up_body,
-            "Measured 'up' direction in the local (body) frame (mrpt.math.TPoint3D)")
-        .def_readwrite("up_map", &GravityPrior::up_map, "'up' direction in the global map frame")
-        .def_readwrite("sigma_rad", &GravityPrior::sigma_rad, "Tilt standard deviation [rad]");
 
     py::class_<IterationInfo>(
         m, "IterationInfo",
@@ -512,7 +496,6 @@ void init_icp(py::module_& m)
             "Initial guess (mrpt.math.TPose3D)")
         .def_readwrite(
             "prior", &LogRecord::prior, "Optional pose prior (mrpt.poses.CPose3DPDFGaussianInf)")
-        .def_readwrite("gravityPrior", &LogRecord::gravityPrior, "Optional GravityPrior")
         .def_readwrite("icpParameters", &LogRecord::icpParameters, "ICP Parameters")
         .def_readwrite("icpResult", &LogRecord::icpResult, "ICP Results")
         .def_readwrite(
@@ -559,15 +542,13 @@ void init_icp(py::module_& m)
             "C++ class of the ICP algorithm")
         .def(
             "align", &align, "local_map"_a, "global_map"_a, "initial_guess"_a = py::none(),
-            "parameters"_a = py::none(), "prior"_a = py::none(), "gravity_prior"_a = py::none(),
-            "log"_a = py::none(),
+            "parameters"_a = py::none(), "prior"_a = py::none(), "log"_a = py::none(),
             "Aligns two maps: finds the pose of `local_map` with respect to `global_map`, "
             "starting from `initial_guess` (TPose3D, CPose3D, 4x4 matrix, or "
             "[x,y,z,yaw,pitch,roll]; default: identity). `parameters` overrides the default "
             "ones. `prior` is an optional mrpt.poses.CPose3DPDFGaussianInf (information in the "
-            "SE(3) tangent space of its mean), `gravity_prior` an optional GravityPrior. If a "
-            "LogRecord is passed as `log`, it is filled with the inputs and outputs of this run. "
-            "Returns Results.")
+            "SE(3) tangent space of its mean). If a LogRecord is passed as `log`, it is filled "
+            "with the inputs and outputs of this run. Returns Results.")
         .def(
             "set_iteration_hook",
             [](PyICP& self, const py::object& fn)

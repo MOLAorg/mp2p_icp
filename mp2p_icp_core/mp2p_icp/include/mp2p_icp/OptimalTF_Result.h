@@ -38,20 +38,9 @@ struct OptimalTF_Result
     /** Correspondence that were detected as outliers. */
     OutlierIndices outliers;
 
-    /** Share of the final rotational information that came from the gravity
-     *  prior, in [0,1], on the last Gauss-Newton iteration; <0 when no prior
-     *  was given.
-     *
-     *  A verticality prior competes against the point pairs for the same two
-     *  tilt DOFs, but it is expressed in radians while they are in metres, so
-     *  its influence is set by the pair count and their lever arms and is not
-     *  readable from `sigma_rad` alone. This reports what it actually was.
-     */
-    double gravity_information_share = -1.0;
-
     /** Information (Gauss-Newton Hessian) of the pairings alone, on the last
      *  iteration: robust-kernel weights and the cov2cov scaling included, the
-     *  pose and gravity priors excluded. In the SE(3) right tangent of
+     *  pose prior excluded. In the SE(3) right tangent of
      *  `optimalPose`, translation first (the layout of
      *  OptimalTF_GN_Parameters::prior). All zeros if the method does not
      *  compute it.

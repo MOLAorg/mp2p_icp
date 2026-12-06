@@ -11,7 +11,7 @@ import mrpt.serialization
 import mrpt.topography
 import mrpt.viz
 import typing
-__all__: list[str] = ['ColorMode', 'FilterPipeline', 'Generators', 'Georeferencing', 'GravityPrior', 'ICP', 'IterTermReason', 'IterationDetails', 'IterationInfo', 'LayersView', 'LogRecord', 'MetricMap', 'PT_LAYER_PLANE_CENTROIDS', 'PT_LAYER_RAW', 'Pairings', 'Parameters', 'PlanePatch', 'RenderParams', 'RenderParamsLines', 'RenderParamsPlanes', 'RenderParamsPointLayer', 'RenderParamsPoints', 'Results', 'apply_filter_pipeline', 'apply_generators', 'filter_pipeline_from_yaml', 'generators_from_yaml', 'icp_pipeline_from_yaml', 'layer_from_numpy', 'layer_points_view', 'layer_to_numpy', 'layer_visualization', 'load_plugins', 'load_xyz_file', 'load_yaml', 'save_las', 'save_ply', 'save_txt', 'simplemap_to_metricmap']
+__all__: list[str] = ['ColorMode', 'FilterPipeline', 'Generators', 'Georeferencing', 'ICP', 'IterTermReason', 'IterationDetails', 'IterationInfo', 'LayersView', 'LogRecord', 'MetricMap', 'PT_LAYER_PLANE_CENTROIDS', 'PT_LAYER_RAW', 'Pairings', 'Parameters', 'PlanePatch', 'RenderParams', 'RenderParamsLines', 'RenderParamsPlanes', 'RenderParamsPointLayer', 'RenderParamsPoints', 'Results', 'apply_filter_pipeline', 'apply_generators', 'filter_pipeline_from_yaml', 'generators_from_yaml', 'icp_pipeline_from_yaml', 'layer_from_numpy', 'layer_points_view', 'layer_to_numpy', 'layer_visualization', 'load_plugins', 'load_xyz_file', 'load_yaml', 'save_las', 'save_ply', 'save_txt', 'simplemap_to_metricmap']
 class Georeferencing:
     """
     Placement of a metric map with respect to the Earth: the geodetic coordinates of the ENU frame origin, and the pose of the map frame in that ENU frame.
@@ -808,14 +808,6 @@ class Results:
     def finalPairings(self, arg0: Pairings) -> None:
         ...
     @property
-    def gravity_information_share(self) -> float:
-        """
-        Share of the rotational information from the gravity prior, <0 if none
-        """
-    @gravity_information_share.setter
-    def gravity_information_share(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
-        ...
-    @property
     def nIterations(self) -> int:
         """
         Number of executed iterations (those that updated the pose, including the last one)
@@ -859,38 +851,6 @@ class Results:
         """
     @terminationReason.setter
     def terminationReason(self, arg0: IterTermReason) -> None:
-        ...
-class GravityPrior:
-    """
-    Gravity ('verticality') observation for ICP: constrains roll and pitch only
-    """
-    def __init__(self) -> None:
-        """
-        Default: up=(0,0,1) in both frames, sigma 0.02 rad.
-        """
-    @property
-    def sigma_rad(self) -> float:
-        """
-        Tilt standard deviation [rad]
-        """
-    @sigma_rad.setter
-    def sigma_rad(self, arg0: typing.SupportsFloat | typing.SupportsIndex) -> None:
-        ...
-    @property
-    def up_body(self) -> mrpt.math.TPoint3D:
-        """
-        Measured 'up' direction in the local (body) frame (mrpt.math.TPoint3D)
-        """
-    @up_body.setter
-    def up_body(self, arg0: mrpt.math.TPoint3D) -> None:
-        ...
-    @property
-    def up_map(self) -> mrpt.math.TPoint3D:
-        """
-        'up' direction in the global map frame
-        """
-    @up_map.setter
-    def up_map(self, arg0: mrpt.math.TPoint3D) -> None:
         ...
 class IterationInfo:
     """
@@ -966,14 +926,6 @@ class LogRecord(mrpt.serialization.CSerializable):
     def dynamicVariables(self, arg0: collections.abc.Mapping[str, typing.SupportsFloat | typing.SupportsIndex]) -> None:
         ...
     @property
-    def gravityPrior(self) -> GravityPrior | None:
-        """
-        Optional GravityPrior
-        """
-    @gravityPrior.setter
-    def gravityPrior(self, arg0: GravityPrior | None) -> None:
-        ...
-    @property
     def icpParameters(self) -> Parameters:
         """
         ICP Parameters
@@ -1040,9 +992,9 @@ class ICP:
         """
     def __repr__(self) -> str:
         ...
-    def align(self, local_map: MetricMap, global_map: MetricMap, initial_guess: typing.Any = None, parameters: Parameters = None, prior: mrpt.poses.CPose3DPDFGaussianInf | None = None, gravity_prior: GravityPrior | None = None, log: LogRecord = None) -> Results:
+    def align(self, local_map: MetricMap, global_map: MetricMap, initial_guess: typing.Any = None, parameters: Parameters = None, prior: mrpt.poses.CPose3DPDFGaussianInf | None = None, log: LogRecord = None) -> Results:
         """
-        Aligns two maps: finds the pose of `local_map` with respect to `global_map`, starting from `initial_guess` (TPose3D, CPose3D, 4x4 matrix, or [x,y,z,yaw,pitch,roll]; default: identity). `parameters` overrides the default ones. `prior` is an optional mrpt.poses.CPose3DPDFGaussianInf (information in the SE(3) tangent space of its mean), `gravity_prior` an optional GravityPrior. If a LogRecord is passed as `log`, it is filled with the inputs and outputs of this run. Returns Results.
+        Aligns two maps: finds the pose of `local_map` with respect to `global_map`, starting from `initial_guess` (TPose3D, CPose3D, 4x4 matrix, or [x,y,z,yaw,pitch,roll]; default: identity). `parameters` overrides the default ones. `prior` is an optional mrpt.poses.CPose3DPDFGaussianInf (information in the SE(3) tangent space of its mean). If a LogRecord is passed as `log`, it is filled with the inputs and outputs of this run. Returns Results.
         """
     def set_iteration_hook(self, hook: typing.Any) -> None:
         """

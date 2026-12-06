@@ -161,7 +161,7 @@ void test_kernel_threshold_is_in_sigmas()
 /** The kernel parameter is a scale in the same units as the residual it is
  *  compared against, so the weight can only depend on the normalized residual
  *  x/c, and must be 1 at x=0 so that the kernel does not rescale its block
- *  against the terms that carry no kernel (the pose prior, the gravity one).
+ *  against the term that carries no kernel (the pose prior).
  *
  *  This is what a parameter entering the formula unsquared breaks: the weight
  *  then depends on x/sqrt(c), i.e. the shipped 6.0 acts as a 2.45 one, and no

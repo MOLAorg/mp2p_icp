@@ -22,7 +22,8 @@ using namespace mp2p_icp;
 
 // v1: added gravity_information_share
 // v2: added measurement_information
-static const uint8_t SERIALIZATION_VERSION = 2;
+// v3: removed gravity_information_share
+static const uint8_t SERIALIZATION_VERSION = 3;
 
 void Results::serializeTo(mrpt::serialization::CArchive& out) const
 {
@@ -32,7 +33,6 @@ void Results::serializeTo(mrpt::serialization::CArchive& out) const
     out << static_cast<uint8_t>(terminationReason);
     out << quality;
     finalPairings.serializeTo(out);
-    out << gravity_information_share;  // v1
     out << measurement_information;  // v2
 }
 void Results::serializeFrom(mrpt::serialization::CArchive& in)
@@ -47,12 +47,10 @@ void Results::serializeFrom(mrpt::serialization::CArchive& in)
     in >> quality;
     finalPairings.serializeFrom(in);
 
-    // A log written before this field existed says nothing about the prior,
-    // which is exactly what the negative sentinel means.
-    gravity_information_share = -1.0;
-    if (readVersion >= 1)
+    if (readVersion == 1 || readVersion == 2)
     {
-        in >> gravity_information_share;
+        double legacyGravityInformationShare = 0;
+        in >> legacyGravityInformationShare;  // no longer used
     }
     measurement_information.setZero();
     if (readVersion >= 2)

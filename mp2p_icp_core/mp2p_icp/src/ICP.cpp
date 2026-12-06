@@ -38,8 +38,7 @@ void ICP::align(
     const metric_map_t& pcLocal, const metric_map_t& pcGlobal,
     const mrpt::math::TPose3D& initialGuessLocalWrtGlobal, const Parameters& p, Results& result,
     const std::optional<mrpt::poses::CPose3DPDFGaussianInf>& prior,
-    const mrpt::optional_ref<LogRecord>&                     outputDebugInfo,
-    const std::optional<GravityPrior>&                       gravityPrior)
+    const mrpt::optional_ref<LogRecord>&                     outputDebugInfo)
 {
     using namespace std::string_literals;
 
@@ -77,7 +76,6 @@ void ICP::align(
         currentLog->pcLocal                    = pcLocal.get_shared_from_this_or_clone();
         currentLog->initialGuessLocalWrtGlobal = initialGuessLocalWrtGlobal;
         currentLog->prior                      = prior;
-        currentLog->gravityPrior               = gravityPrior;
         currentLog->icpParameters              = p;
     }
 
@@ -172,8 +170,7 @@ void ICP::align(
     std::optional<mrpt::poses::CPose3D> prev2_solution;  // 2 steps ago
     std::optional<mrpt::poses::CPose3D> lastCorrection;
     SolverContext                       sc;
-    sc.prior        = prior;
-    sc.gravityPrior = gravityPrior;
+    sc.prior = prior;
 
     for (iteration = 0; iteration < p.maxIterations; iteration++)
     {
@@ -437,11 +434,10 @@ void ICP::align(
     tle7.stop();
 
     // Store output:
-    result.optimal_tf.mean           = state.currentSolution.optimalPose;
-    result.gravity_information_share = state.currentSolution.gravity_information_share;
-    result.measurement_information   = state.currentSolution.measurement_information;
-    result.optimalScale              = state.currentSolution.optimalScale;
-    result.finalPairings             = std::move(state.currentPairings);
+    result.optimal_tf.mean         = state.currentSolution.optimalPose;
+    result.measurement_information = state.currentSolution.measurement_information;
+    result.optimalScale            = state.currentSolution.optimalScale;
+    result.finalPairings           = std::move(state.currentPairings);
 
     // Covariance of the estimated SE(3) registration:
     {

@@ -21,10 +21,17 @@
 
 #include <mp2p_icp/LogRecord.h>
 #include <mrpt/core/exceptions.h>
+#include <mrpt/io/CMemoryStream.h>
 #include <mrpt/maps/CSimplePointsMap.h>
+#include <mrpt/math/matrix_serialization.h>
+#include <mrpt/serialization/CArchive.h>
+#include <mrpt/serialization/optional_serialization.h>
+#include <mrpt/serialization/stl_serialization.h>
 #include <mrpt/system/filesystem.h>
 
+#include <cstring>
 #include <iostream>
+#include <string>
 
 using namespace mp2p_icp;
 
@@ -127,6 +134,86 @@ void test_LogRecord_IO()
 
     std::cout << "[Test Passed] LogRecord File I/O\n";
 }
+
+void test_Results_BackwardCompatDeserialization()
+{
+    // Manually craft a v2-format stream (as produced while Results still had a
+    // gravity information share) to check that older icplog files can be read.
+    mrpt::io::CMemoryStream mem;
+    auto                    arch = mrpt::serialization::archiveFrom(mem);
+
+    mrpt::poses::CPose3DPDFGaussian optimalTf;
+    optimalTf.mean = mrpt::poses::CPose3D(1.0, 2.0, 3.0, 0, 0, 0);
+    mrpt::math::CMatrixDouble66 measInfo;
+    measInfo.setIdentity();
+
+    arch.WriteAs<uint8_t>(2);  // old serialization version
+    arch << optimalTf << 1.0 /*optimalScale*/;
+    arch.WriteAs<uint64_t>(7);  // nIterations
+    arch << static_cast<uint8_t>(IterTermReason::Stalled);
+    arch << 0.8;  // quality
+    Pairings().serializeTo(arch);
+    arch << 0.25;  // the removed gravity information share
+    arch << measInfo;
+
+    mem.Seek(0);
+    Results r;
+    arch >> r;
+
+    ASSERT_NEAR_(r.optimal_tf.mean.x(), 1.0, 1e-9);
+    ASSERT_EQUAL_(r.nIterations, 7ULL);
+    ASSERT_NEAR_(r.quality, 0.8, 1e-9);
+    ASSERT_NEAR_(r.measurement_information(0, 0), 1.0, 1e-9);
+
+    std::cout << "[Test Passed] Results backward-compat deserialization (v2)\n";
+}
+
+void test_LogRecord_BackwardCompatV3(bool withGravityPrior)
+{
+    // Manually craft a v3 LogRecord object (as written while it still stored an
+    // optional gravity prior) to check that such icplog files can be read.
+    mrpt::io::CMemoryStream mem;
+    auto                    arch = mrpt::serialization::archiveFrom(mem);
+
+    const char*  className = "mp2p_icp::LogRecord";
+    const size_t nameLen   = std::strlen(className);
+    arch << static_cast<int8_t>(nameLen | 0x80);
+    arch.WriteBuffer(className, nameLen);
+    arch << static_cast<uint8_t>(3);  // old serialization version
+
+    Parameters params;
+    params.maxIterations = 77;
+    Results res;
+    res.nIterations = 5;
+    const std::optional<LogRecord::IterationsDetails> noDetails;
+    const std::map<std::string, double>               vars = {{"speed", 1.5}};
+    std::optional<mrpt::poses::CPose3DPDFGaussianInf> prior;
+
+    arch.WriteAs<bool>(false);  // no global map
+    arch.WriteAs<bool>(false);  // no local map
+    arch << mrpt::math::TPose3D(1, 2, 3, 0, 0, 0) << params << res << noDetails;
+    arch << vars << prior;
+    // The removed optional gravity prior, as std::optional serialization wrote it:
+    arch << std::string("std::optional") << std::string("mp2p_icp::GravityPrior");
+    arch << withGravityPrior;
+    if (withGravityPrior)
+    {
+        arch.WriteAs<uint8_t>(0);
+        arch << mrpt::math::TVector3D(0, 0, 1) << mrpt::math::TVector3D(0.01, 0, 1) << 0.02;
+    }
+    arch << static_cast<uint8_t>(0x88);  // end of object
+
+    mem.Seek(0);
+    LogRecord lr;
+    arch >> lr;
+    ASSERT_NEAR_(lr.initialGuessLocalWrtGlobal.x, 1.0, 1e-9);
+    ASSERT_EQUAL_(lr.icpParameters.maxIterations, 77U);
+    ASSERT_EQUAL_(lr.icpResult.nIterations, 5ULL);
+    ASSERT_NEAR_(lr.dynamicVariables.at("speed"), 1.5, 1e-9);
+
+    std::cout << "[Test Passed] LogRecord backward-compat deserialization (v3, "
+              << (withGravityPrior ? "with" : "without") << " gravity prior)\n";
+}
 }  // namespace
 
 int main()
@@ -134,6 +221,9 @@ int main()
     try
     {
         test_LogRecord_IO();
+        test_Results_BackwardCompatDeserialization();
+        test_LogRecord_BackwardCompatV3(true);
+        test_LogRecord_BackwardCompatV3(false);
         return 0;
     }
     catch (const std::exception& e)

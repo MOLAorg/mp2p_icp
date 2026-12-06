@@ -306,15 +306,12 @@ def test_debug_files(demos_dir, tmp_path):
     assert mp2p_icp.LogRecord.from_file(files[0]).icpResult.quality > 0.7
 
 
-def test_gravity_prior_and_prior(bunny_xyz):
-    gp = mp2p_icp.GravityPrior()
-    gp.sigma_rad = 0.01
+def test_prior(bunny_xyz):
     prior = mrpt.poses.CPose3DPDFGaussianInf()
     r = mp2p_icp.align(
         bunny_xyz,
         bunny_xyz + [0.005, 0, 0],
         variables={"ICP_THRESHOLD": 0.05, "ICP_DECIMATION": 0.003},
-        gravity_prior=gp,
         prior=prior,
     )
     assert r.optimal_tf.mean.x == pytest.approx(0.005, abs=1e-3)
