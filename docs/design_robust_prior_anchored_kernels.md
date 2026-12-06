@@ -4,6 +4,8 @@ Status:
 - This RFC explores four approaches (A–D) for prior-anchored robustification
 - [PR #71](https://github.com/MOLAorg/mp2p_icp/pull/71) implements only Approach B (prior-referenced per-factor kernel)
 - The other approaches remain proposals to explore for future work
+- The Birge-ratio `κ` referred to below was later removed from the solver: under the bounded
+  robust kernels used together with a prior, it could not exceed 1
 Scope: `mp2p_icp/src/optimal_tf_gauss_newton.cpp`, `mp2p_icp/include/mp2p_icp/optimal_tf_gauss_newton.h`,
 `mp2p_icp/include/mp2p_icp/robust_kernels.h`, `mp2p_icp/src/Solver_GaussNewton.cpp`.
 

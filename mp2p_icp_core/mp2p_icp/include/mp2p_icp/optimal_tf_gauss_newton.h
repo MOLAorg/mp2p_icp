@@ -111,14 +111,6 @@ struct OptimalTF_GN_Parameters
      *  modeled covariances do not capture, and the prior is otherwise drowned. */
     double cov2cov_alpha = 1.0;
 
-    /** If true (default) and a prior is provided, automatically balance the
-     *  cov2cov data block against the prior using a Birge-ratio-style global
-     *  scale of the modeled per-pair covariances:
-     *    κ = max(1, χ²_cc / (3·N_cc − 6))
-     *  evaluated at each iteration's current residuals; the cov2cov block of
-     *  H and g is then scaled by 1/κ. Has no effect when the prior is absent. */
-    bool cov2cov_auto_balance_with_prior = true;
-
     bool verbose = false;
 };
 
@@ -137,9 +129,8 @@ struct OptimalTF_GN_Parameters
 
 /** Read-only statistics of the optimal_tf_gauss_newton() calls made by the
  *  calling thread since the last gauss_newton_diagnostics_reset(). Meant for
- *  diagnostics: how much the Birge ratio rescales the cov2cov block against
- *  the prior, which is not observable from the solution. Collecting them never
- *  changes a solve.
+ *  diagnostics of the cov2cov block, which are not observable from the
+ *  solution. Collecting them never changes a solve.
  */
 struct GaussNewtonDiagnostics
 {
@@ -147,19 +138,9 @@ struct GaussNewtonDiagnostics
     size_t calls = 0;
     /** Number of inner Gauss-Newton iterations, over all calls. */
     size_t inner_iterations = 0;
-    /** Inner iterations where the Birge ratio was active (prior present). */
-    size_t birge_active_iterations = 0;
-    /** Inner iterations where the Birge ratio was active and above 1. */
-    size_t birge_above_one_iterations = 0;
-    /** Birge ratio of the first and the last inner iteration (1 if inactive). */
-    double first_kappa = 1.0;
-    double last_kappa  = 1.0;
-    /** Largest Birge ratio over all inner iterations. */
-    double max_kappa = 1.0;
-    /** Robust-weighted chi-square of the cov2cov block, its degrees of
-     *  freedom and pairing count, on the last inner iteration. */
+    /** Robust-weighted chi-square of the cov2cov block and its pairing count,
+     *  on the last inner iteration. */
     double last_chi2_cov2cov = 0;
-    double last_dof_cov2cov  = 0;
     size_t last_n_cov2cov    = 0;
 };
 

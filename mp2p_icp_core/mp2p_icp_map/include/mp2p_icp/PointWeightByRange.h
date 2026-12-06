@@ -77,10 +77,9 @@ namespace mp2p_icp
  * `alpha = -1`, ceilings of 2, 5 and 20 span about 0.6 mm.
  *
  * \note The consumer multiplies a correspondence's information matrix by this
- *  weight, so it acts as an inverse variance. Only the SHAPE of the curve
- *  matters when the solver rescales the whole data block (for example
- *  `Solver_GaussNewton`'s Birge-ratio balancing against the prior), since a
- *  constant factor is absorbed there.
+ *  weight, so it acts as an inverse variance. With a pose prior, a constant
+ *  factor on it also changes how much the pairings weigh against the prior,
+ *  so the scale of the curve matters there, not only its shape.
  */
 struct PointWeightByRange
 {

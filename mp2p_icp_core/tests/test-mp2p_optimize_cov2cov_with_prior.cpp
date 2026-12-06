@@ -15,8 +15,8 @@
 /**
  * @file   test-mp2p_optimize_cov2cov_with_prior.cpp
  * @brief  Verifies that, when many cov2cov pairings are combined with a
- *         pose prior, the prior is not drowned by the data block thanks to
- *         the generalized-Bayes alpha and the Birge-ratio auto-balance.
+ *         pose prior, the generalized-Bayes alpha keeps the prior from being
+ *         drowned by the data block.
  * @author Jose Luis Blanco Claraco
  */
 
@@ -85,35 +85,10 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 
         const auto initPose = priorMean;
 
-        // Case A: balancing DISABLED (alpha=1, auto-balance off) → data wins.
+        // Case A: alpha=1 (default): the data wins.
         mrpt::poses::CPose3D poseNoBalance;
         {
             mp2p_icp::OptimalTF_GN_Parameters gnParams;
-            gnParams.linearizationPoint              = initPose;
-            gnParams.prior                           = prior;
-            gnParams.cov2cov_alpha                   = 1.0;
-            gnParams.cov2cov_auto_balance_with_prior = false;
-            gnParams.maxInnerLoopIterations          = 20;
-
-            mp2p_icp::gauss_newton_diagnostics_reset();
-            mp2p_icp::OptimalTF_Result result;
-            ASSERT_(mp2p_icp::optimal_tf_gauss_newton(pairings, result, gnParams));
-            poseNoBalance = result.optimalPose;
-            std::cout << "[no-balance] pose: " << poseNoBalance << "\n";
-
-            // Balancing off: the diagnostics see the calls, but no Birge ratio.
-            const auto diag = mp2p_icp::gauss_newton_diagnostics();
-            ASSERT_EQUAL_(diag.calls, 1U);
-            ASSERT_GE_(diag.inner_iterations, 1U);
-            ASSERT_EQUAL_(diag.birge_active_iterations, 0U);
-            ASSERT_EQUAL_(diag.last_kappa, 1.0);
-            ASSERT_EQUAL_(diag.last_n_cov2cov, N);
-        }
-
-        // Case B: auto-balance ENABLED (default) → prior is respected.
-        mrpt::poses::CPose3D poseBalanced;
-        {
-            mp2p_icp::OptimalTF_GN_Parameters gnParams;  // defaults: balance ON
             gnParams.linearizationPoint     = initPose;
             gnParams.prior                  = prior;
             gnParams.maxInnerLoopIterations = 20;
@@ -121,32 +96,42 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
             mp2p_icp::gauss_newton_diagnostics_reset();
             mp2p_icp::OptimalTF_Result result;
             ASSERT_(mp2p_icp::optimal_tf_gauss_newton(pairings, result, gnParams));
-            poseBalanced = result.optimalPose;
-            std::cout << "[balanced ] pose: " << poseBalanced << "\n";
+            poseNoBalance = result.optimalPose;
+            std::cout << "[alpha=1  ] pose: " << poseNoBalance << "\n";
 
-            // The modeled per-pair noise is ~30x too small, so kappa must be
-            // active and above one on every inner iteration.
             const auto diag = mp2p_icp::gauss_newton_diagnostics();
-            std::cout << "[balanced ] kappa first=" << diag.first_kappa
-                      << " last=" << diag.last_kappa << " max=" << diag.max_kappa << "\n";
             ASSERT_EQUAL_(diag.calls, 1U);
-            ASSERT_EQUAL_(diag.birge_active_iterations, diag.inner_iterations);
-            ASSERT_EQUAL_(diag.birge_above_one_iterations, diag.inner_iterations);
-            ASSERT_GT_(diag.last_kappa, 1.0);
-            ASSERT_GE_(diag.max_kappa, diag.last_kappa);
-            ASSERT_NEAR_(diag.last_kappa, diag.last_chi2_cov2cov / diag.last_dof_cov2cov, 1e-9);
+            ASSERT_GE_(diag.inner_iterations, 1U);
+            ASSERT_EQUAL_(diag.last_n_cov2cov, N);
+            ASSERT_GT_(diag.last_chi2_cov2cov, 0.0);
+        }
+
+        // Case B: alpha=1/N (manual generalized-Bayes scaling): the prior is
+        // respected.
+        mrpt::poses::CPose3D poseBalanced;
+        {
+            mp2p_icp::OptimalTF_GN_Parameters gnParams;
+            gnParams.linearizationPoint     = initPose;
+            gnParams.prior                  = prior;
+            gnParams.cov2cov_alpha          = 1.0 / static_cast<double>(N);
+            gnParams.maxInnerLoopIterations = 20;
+
+            mp2p_icp::OptimalTF_Result result;
+            ASSERT_(mp2p_icp::optimal_tf_gauss_newton(pairings, result, gnParams));
+            poseBalanced = result.optimalPose;
+            std::cout << "[alpha=1/N] pose: " << poseBalanced << "\n";
         }
 
         const double dxNoBalance = std::abs(poseNoBalance.x() - priorMean.x());
         const double dxBalanced  = std::abs(poseBalanced.x() - priorMean.x());
-        std::cout << "|x - x_prior|  no-balance=" << dxNoBalance << "  balanced=" << dxBalanced
+        std::cout << "|x - x_prior|  alpha=1: " << dxNoBalance << "  alpha=1/N: " << dxBalanced
                   << "\n";
 
-        // Without balancing, the solver should snap to the data (≈ gtPose).
+        // With alpha=1, the solver should snap to the data (≈ gtPose).
         ASSERT_LT_(std::abs(poseNoBalance.x() - gtPose.x()), 0.05);
 
-        // With balancing, the result must be measurably pulled back toward
-        // the prior compared with the unbalanced case.
+        // With alpha=1/N, the result must be measurably pulled back toward
+        // the prior compared with alpha=1.
         ASSERT_LT_(dxBalanced, dxNoBalance - 0.05);
 
         // And it must remain a sensible compromise between prior and data,
@@ -154,30 +139,13 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         ASSERT_GT_(poseBalanced.x(), gtPose.x() - 0.05);
         ASSERT_LT_(poseBalanced.x(), priorMean.x() + 0.05);
 
-        // Sanity: with α=1 and balancing off, alpha=1/N should also recover a
-        // prior-respecting result (manual generalized-Bayes path).
-        {
-            mp2p_icp::OptimalTF_GN_Parameters gnParams;
-            gnParams.linearizationPoint              = initPose;
-            gnParams.prior                           = prior;
-            gnParams.cov2cov_alpha                   = 1.0 / static_cast<double>(N);
-            gnParams.cov2cov_auto_balance_with_prior = false;
-            gnParams.maxInnerLoopIterations          = 20;
-
-            mp2p_icp::OptimalTF_Result result;
-            ASSERT_(mp2p_icp::optimal_tf_gauss_newton(pairings, result, gnParams));
-            std::cout << "[alpha=1/N] pose: " << result.optimalPose << "\n";
-            ASSERT_LT_(std::abs(result.optimalPose.x() - priorMean.x()), dxNoBalance - 0.05);
-        }
-
-        // No-prior regression: with no prior, balancing must be inert (κ
-        // multiplier disabled), so the original cov2cov-only test setup
-        // still converges to GT.
+        // No-prior regression: the original cov2cov-only test setup still
+        // converges to GT.
         {
             const auto initBad = mrpt::poses::CPose3D::FromXYZYawPitchRoll(
                 0.0, 0.2, 0.1, 2.0_deg, -2.0_deg, -3.0_deg);
 
-            mp2p_icp::OptimalTF_GN_Parameters gnParams;  // default balance ON
+            mp2p_icp::OptimalTF_GN_Parameters gnParams;
             gnParams.linearizationPoint     = initBad;
             gnParams.maxInnerLoopIterations = 20;
 
