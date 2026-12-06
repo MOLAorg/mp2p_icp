@@ -256,14 +256,30 @@ void FilterBeamCorrection::filter(mp2p_icp::metric_map_t& inOut) const
     }
 
     const auto* ringsU16 = pc.getPointsBufferRef_uint16_field(params.ring_field);
+    const auto* ringsU8  = pc.getPointsBufferRef_uint8_field(params.ring_field);
     const auto* ringsF   = pc.getPointsBufferRef_float_field(params.ring_field);
     const bool  useU16   = ringsU16 && !ringsU16->empty();
+    const bool  useU8    = !useU16 && ringsU8 && !ringsU8->empty();
+    const bool  useF     = !useU16 && !useU8 && ringsF && !ringsF->empty();
     ASSERTMSG_(
-        useU16 || (ringsF && !ringsF->empty()),
+        useU16 || useU8 || useF,
         mrpt::format(
             "Layer '%s' has no '%s' point field: per-beam corrections need the ring of each point",
             params.pointcloud_layer.c_str(), params.ring_field.c_str()));
-    ASSERT_EQUAL_(useU16 ? ringsU16->size() : ringsF->size(), N);
+
+    const auto ringOf = [&](size_t i) -> std::size_t
+    {
+        if (useU16)
+        {
+            return (*ringsU16)[i];
+        }
+        if (useU8)
+        {
+            return (*ringsU8)[i];
+        }
+        return static_cast<std::size_t>(std::max(0.0f, std::round((*ringsF)[i])));
+    };
+    ASSERT_EQUAL_(useU16 ? ringsU16->size() : (useU8 ? ringsU8->size() : ringsF->size()), N);
 
     auto& xs = const_cast<mrpt::aligned_std_vector<float>&>(pc.getPointsBufferRef_x());
     auto& ys = const_cast<mrpt::aligned_std_vector<float>&>(pc.getPointsBufferRef_y());
@@ -283,10 +299,13 @@ void FilterBeamCorrection::filter(mp2p_icp::metric_map_t& inOut) const
     // Each point depends only on itself: in place and in parallel.
     auto lambda_process = [&](size_t i)
     {
-        const std::size_t ring =
-            useU16 ? (*ringsU16)[i]
-                   : static_cast<std::size_t>(std::max(0.0f, std::round((*ringsF)[i])));
+        const std::size_t ring = ringOf(i);
         if (ring >= params.beams.size() || !params.beams[ring].defined)
+        {
+            return;
+        }
+        // Null points mark invalid returns and must stay null.
+        if (xs[i] == 0 && ys[i] == 0 && zs[i] == 0)
         {
             return;
         }
