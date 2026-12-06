@@ -169,47 +169,6 @@ void dumpHSpectrum(
     o << '\t' << condM << '\t' << traceRatio << '\t' << deltaNorm << '\n';
 }
 
-/** Optional diagnostic: append the Birge-ratio rescaling of the cov2cov data
- *  block to a TSV file, one row per inner Gauss-Newton iteration.
- *
- *  Enabled only if the environment variable MP2P_ICP_BIRGE_FILE is set to a
- *  writable path, so it costs one cached lookup when unused. The ratio divides
- *  the whole cov2cov block of H and g, so how much of the LiDAR information
- *  actually survives into the normal equations is not observable from the
- *  trajectory, nor from the H spectrum alone.
- *
- *  Not thread-safe by design: it is for single-threaded diagnostic runs.
- */
-std::ostream* birgeStream()
-{
-    static std::unique_ptr<std::ofstream> s_file = []() -> std::unique_ptr<std::ofstream>
-    {
-        const char* path = ::getenv("MP2P_ICP_BIRGE_FILE");
-        if (!path || !path[0])
-        {
-            return {};
-        }
-        auto f = std::make_unique<std::ofstream>(path, std::ios::out | std::ios::app);
-        if (!f->is_open())
-        {
-            return {};
-        }
-        *f << "# call\titer\tnCov2Cov\tchi2_cc\tdof\tkappa\tcc_scale\tactive\n";
-        if (!f->good())
-        {
-            return {};
-        }
-        return f;
-    }();
-    // A write that failed silently would leave a truncated log looking like a
-    // complete one, so stop handing out a stream that has already gone bad.
-    if (s_file && !s_file->good())
-    {
-        s_file.reset();
-    }
-    return s_file ? s_file.get() : nullptr;
-}
-
 /** Per-thread storage of gauss_newton_diagnostics(). */
 thread_local GaussNewtonDiagnostics tlsGaussNewtonDiagnostics;
 
@@ -441,7 +400,7 @@ bool mp2p_icp::optimal_tf_gauss_newton(
         // ============== cov-to-cov ===============
         //
         // Accumulate the cov2cov block separately so we can apply a global
-        // scale (generalized-Bayes α and/or Birge-ratio κ) before adding to H/g.
+        // scale (generalized-Bayes α) before adding to H/g.
         Eigen::Matrix<double, 6, 6> H_cc    = Eigen::Matrix<double, 6, 6>::Zero();
         Eigen::Matrix<double, 6, 1> g_cc    = Eigen::Matrix<double, 6, 1>::Zero();
         double                      chi2_cc = 0;  // sum of Mahalanobis squared norms
@@ -529,51 +488,17 @@ bool mp2p_icp::optimal_tf_gauss_newton(
             H_cc.noalias() += wJtW * Ji;
         }
 #endif
-        // Generalized-Bayes / Birge-ratio scaling of the cov2cov data block,
-        // to keep a meaningful balance against the prior when many cov2cov
-        // pairings carry correlated information not captured by their per-pair
-        // modeled covariances. See OptimalTF_GN_Parameters docs.
+        // Generalized-Bayes scaling of the cov2cov data block. See
+        // OptimalTF_GN_Parameters docs.
+        H.noalias() += gnParams.cov2cov_alpha * H_cc;
+        g.noalias() += gnParams.cov2cov_alpha * g_cc;
+        errNormSqr += gnParams.cov2cov_alpha * chi2_cc;
+
         {
-            double       cc_scale    = gnParams.cov2cov_alpha;
-            const double dof         = std::max(1.0, 3.0 * static_cast<double>(nCov2Cov) - 6.0);
-            double       kappa       = 1.0;
-            const bool   birgeActive = gnParams.cov2cov_auto_balance_with_prior &&
-                                     gnParams.prior.has_value() && nCov2Cov >= 3;
-            if (birgeActive)
-            {
-                kappa = std::max(1.0, chi2_cc / dof);
-                cc_scale /= kappa;
-            }
-            H.noalias() += cc_scale * H_cc;
-            g.noalias() += cc_scale * g_cc;
-            errNormSqr += cc_scale * chi2_cc;
-
             auto& diag = tlsGaussNewtonDiagnostics;
-            if (diag.inner_iterations == 0)
-            {
-                diag.first_kappa = kappa;
-            }
             diag.inner_iterations++;
-            if (birgeActive)
-            {
-                diag.birge_active_iterations++;
-                if (kappa > 1.0)
-                {
-                    diag.birge_above_one_iterations++;
-                }
-            }
-            diag.last_kappa        = kappa;
-            diag.max_kappa         = std::max(diag.max_kappa, kappa);
             diag.last_chi2_cov2cov = chi2_cc;
-            diag.last_dof_cov2cov  = dof;
             diag.last_n_cov2cov    = nCov2Cov;
-
-            if (auto* bs = birgeStream(); bs)
-            {
-                *bs << hSpectrumCall << '\t' << iter << '\t' << nCov2Cov << '\t' << chi2_cc << '\t'
-                    << dof << '\t' << kappa << '\t' << cc_scale << '\t' << (birgeActive ? 1 : 0)
-                    << '\n';
-            }
         }
         //
         // ============== Point-to-line ===============
