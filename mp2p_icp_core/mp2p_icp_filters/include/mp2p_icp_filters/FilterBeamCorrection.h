@@ -46,7 +46,8 @@ namespace mp2p_icp_filters
  * the corrections to add to the raw ones (true minus reported):
  * `d_elevation_deg`, `d_azimuth_deg`, `d_range_m` (the 3-parameter model)
  * and, optionally, `d_range_scale`, `d_vertical_m`, `d_horizontal_m`. Missing
- * values are zero; points of rings without a row are left untouched.
+ * values are zero; points of rings without a row are left untouched, and so
+ * are null points (0,0,0), the usual mark of an invalid return.
  *
  * The beam origin is the sensor origin, unless `beam_origin_m` gives the
  * radius of an Ouster-style beam origin circle, \f$ o = b (\cos\theta,
@@ -101,7 +102,7 @@ class FilterBeamCorrection : public mp2p_icp_filters::FilterBase
         /** The point cloud layer to correct, in place. */
         std::string pointcloud_layer;
 
-        /** Name of the per-point ring field (uint16, or float). */
+        /** Name of the per-point ring field (uint16, uint8, or float). */
         std::string ring_field = "ring";
 
         /** Pose of the LiDAR in the frame of the point cloud: [x, y, z, yaw,
