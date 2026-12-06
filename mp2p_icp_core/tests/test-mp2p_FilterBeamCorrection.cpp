@@ -259,6 +259,48 @@ void test_view_vectors_follow()
     }
 }
 
+void test_null_points_stay_null()
+{
+    // With a beam origin circle, the ray of a null point is not defined.
+    const mrpt::poses::CPose3D T;
+    Cloud                      c = makeCloud(T, true, 0.0158, {});
+    for (size_t i = 0; i < c.pc->size(); i += 7)
+    {
+        c.pc->setPoint(i, 0.0f, 0.0f, 0.0f);
+        c.expected[i] = mrpt::math::TPoint3D(0, 0, 0);
+    }
+    runFilter(c, "pointcloud_layer: raw\nbeams: " + beamsText(true) + "\nbeam_origin_m: 0.0158");
+    const auto& xs = c.pc->getPointsBufferRef_x();
+    const auto& ys = c.pc->getPointsBufferRef_y();
+    const auto& zs = c.pc->getPointsBufferRef_z();
+    for (size_t i = 0; i < c.pc->size(); i += 7)
+    {
+        ASSERT_(xs[i] == 0.0f && ys[i] == 0.0f && zs[i] == 0.0f);
+    }
+    checkCorrected(c, 2e-4f);
+}
+
+void test_uint8_ring_field()
+{
+    const mrpt::poses::CPose3D T(0.1, 0, 0.3, 0.2, 0, 0);
+    const Cloud                ref = makeCloud(T, false, 0.0, {});
+    Cloud                      c;
+    c.expected = ref.expected;
+    c.pc       = mrpt::maps::CGenericPointsMap::Create();
+    ASSERT_(c.pc->registerField_uint8("ring"));
+    const auto& rings = *ref.pc->getPointsBufferRef_uint16_field("ring");
+    for (size_t i = 0; i < ref.pc->size(); i++)
+    {
+        c.pc->insertPoint(
+            ref.pc->getPointsBufferRef_x()[i], ref.pc->getPointsBufferRef_y()[i],
+            ref.pc->getPointsBufferRef_z()[i]);
+        c.pc->insertPointField_uint8("ring", static_cast<uint8_t>(rings[i]));
+    }
+    runFilter(
+        c, "pointcloud_layer: raw\nsensor_pose: " + poseText(T) + "\nbeams: " + beamsText(false));
+    checkCorrected(c, 2e-4f);
+}
+
 void test_missing_ring_field_throws()
 {
     mp2p_icp::metric_map_t map;
@@ -300,6 +342,12 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 
         test_view_vectors_follow();
         std::cout << "test_view_vectors_follow: Success" << std::endl;
+
+        test_null_points_stay_null();
+        std::cout << "test_null_points_stay_null: Success" << std::endl;
+
+        test_uint8_ring_field();
+        std::cout << "test_uint8_ring_field: Success" << std::endl;
 
         test_missing_ring_field_throws();
         std::cout << "test_missing_ring_field_throws: Success" << std::endl;
