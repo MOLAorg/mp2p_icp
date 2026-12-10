@@ -95,6 +95,14 @@ Scan sides: `points` (S=0); `point_covs` (per-point `cov_*` fields from
 `FilterPointCovariances`, metric k-NN covariances). Optional per-call diagnostics:
 `MP2P_ICP_VOXELCELL_FILE`.
 
+**Learned increment covariance:** `IncrementCovarianceModel` predicts the covariance of an
+odometry increment (right SE(3) tangent, translation first) from
+`Results::measurement_information` and the increment; features, normalization and layers come
+from a YAML model file at runtime. Models live in `mp2p_icp_core/models/` (installed to
+`share/mp2p_icp_core/models/`) and are valid only for the platform, sensor and pipeline they were
+trained on. `test-mp2p_increment_covariance` checks the C++ against golden vectors written by the
+training scripts (`tests/data/`): regenerate both together when a model changes.
+
 ## Filter pipeline
 
 Filters are chained and applied in-place to `metric_map_t`, configured via YAML
