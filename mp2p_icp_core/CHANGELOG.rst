@@ -2,8 +2,8 @@
 Changelog for package mp2p_icp_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+3.4.0 (2026-12-11)
+------------------
 * Breaking: remove the gravity (verticality) prior from the ICP solver (GravityPrior.h and its Results/Solver/LogRecord members), and the Birge-ratio balance of the cov2cov block against the prior; v3 LogRecord files with the prior can still be read (`#182 <https://github.com/MOLAorg/mp2p_icp/issues/182>`_, `#183 <https://github.com/MOLAorg/mp2p_icp/issues/183>`_)
 * New Matcher_VoxelCell, pairing scans with the cells of a surface-statistics map (NearestCellCapable interface), and FilterPointCovariances (`#179 <https://github.com/MOLAorg/mp2p_icp/issues/179>`_)
 * ICP covariance: analytic InverseHessian; the Gauss-Newton solver uses closed-form tangent Jacobians (`#177 <https://github.com/MOLAorg/mp2p_icp/issues/177>`_, `#178 <https://github.com/MOLAorg/mp2p_icp/issues/178>`_)
