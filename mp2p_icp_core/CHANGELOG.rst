@@ -2,6 +2,16 @@
 Changelog for package mp2p_icp_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Breaking: remove the gravity (verticality) prior from the ICP solver (GravityPrior.h and its Results/Solver/LogRecord members), and the Birge-ratio balance of the cov2cov block against the prior; v3 LogRecord files with the prior can still be read (`#182 <https://github.com/MOLAorg/mp2p_icp/issues/182>`_, `#183 <https://github.com/MOLAorg/mp2p_icp/issues/183>`_)
+* New Matcher_VoxelCell, pairing scans with the cells of a surface-statistics map (NearestCellCapable interface), and FilterPointCovariances (`#179 <https://github.com/MOLAorg/mp2p_icp/issues/179>`_)
+* ICP covariance: analytic InverseHessian; the Gauss-Newton solver uses closed-form tangent Jacobians (`#177 <https://github.com/MOLAorg/mp2p_icp/issues/177>`_, `#178 <https://github.com/MOLAorg/mp2p_icp/issues/178>`_)
+* FilterBeamCorrection: keep null points untouched, accept a uint8 ring field (`#181 <https://github.com/MOLAorg/mp2p_icp/issues/181>`_)
+* sm-cli level-walls: refuse walls that are not plumb planes (rock, tunnels, terrain), also per submap (`#176 <https://github.com/MOLAorg/mp2p_icp/issues/176>`_)
+* Remove MRPT compatibility gates: MRPT >= 3.6.0 is shipped by every active distro (`#184 <https://github.com/MOLAorg/mp2p_icp/issues/184>`_)
+* Contributors: Jose Luis Blanco-Claraco
+
 3.3.0 (2026-12-01)
 ------------------
 * New large-plane segmentation for point clouds and maps: segment_planes() and FilterPlaneSegmentation (per-point plane ids, plane and non-plane output layers, planes appended to metric_map_t::planes) (`#165 <https://github.com/MOLAorg/mp2p_icp/issues/165>`_)

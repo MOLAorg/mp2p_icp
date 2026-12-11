@@ -2,6 +2,9 @@
 Changelog for package mp2p_icp_viz
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+
 3.3.0 (2026-12-01)
 ------------------
 * mm-viewer: new point density projection view (2D histogram of the points over a plane, for side views and sections, with PNG export); requires mrpt_imgui >= 3.6.1 (`#173 <https://github.com/MOLAorg/mp2p_icp/issues/173>`_)
