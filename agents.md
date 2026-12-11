@@ -231,15 +231,12 @@ Once ported to MRPT 3, drop the glut/freeglut3-dev dependency and delete this se
 
 ## Compatibility gates
 
-Last checked 2026-11-30, against the binary sync of humble, jazzy, kilted (active until its EOL is
-announced) and lyrical, and rosdistro for rolling (no synced binaries for its platform yet).
+Last checked 2026-12-11, against the binary sync of humble, jazzy and lyrical (kilted is EOL), and
+rosdistro for rolling (no synced binaries for its platform yet).
 MRPT is the `mrpt3` release: MRPT 3 is required, so tests against MRPT 2.x versions are dead code.
 
 | Gate | Used in | Provided by | First version | Added | In all active distros |
 |---|---|---|---|---|---|
-| `MRPT_VERSION >= 0x030504` | `mp2p_icp_map/src/metricmap.cpp` | MRPT | 3.6.0 (no 3.5.4 release) | 2026-10-27 | no: lyrical (3.3.1) |
-| `MRPT_HAS_METRIC_MAP_POINTS_VIEW` | `mp2p_icp_map/src/metricmap.cpp` | MRPT | 3.5.3 | 2026-11-03 | no: lyrical (3.3.1) |
-| `MRPT_VERSION < 0x030600` | `FilterTransformPointCloud.cpp`, `FilterMerge.cpp` | MRPT | 3.6.0 | 2026-10-31 | no: lyrical (3.3.1) |
 
 Not listed, as optional dependencies: `MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION`, `MP2P_HAS_TBB`,
 `MP2P_HAS_SSE2`, `MP2P_HAS_AVX`.

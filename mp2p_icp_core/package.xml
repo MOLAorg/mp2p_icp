@@ -29,7 +29,7 @@
   <depend>mrpt_system</depend>
   <depend>mrpt_obs</depend>
   <depend>mrpt_poses</depend>
-  <depend>mrpt_maps</depend>
+  <depend version_gte="3.6.0">mrpt_maps</depend> <!-- insertAnotherMap() rotates direction fields; asPointsMap() -->
   <depend>mrpt_tfest</depend>
   <depend>mrpt_topography</depend>
   <depend>eigen</depend>

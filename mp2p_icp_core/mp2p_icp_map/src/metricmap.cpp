@@ -32,7 +32,6 @@
 #include <mrpt/serialization/optional_serialization.h>
 #include <mrpt/serialization/stl_serialization.h>
 #include <mrpt/system/string_utils.h>  // unitsFormat()
-#include <mrpt/version.h>
 #include <mrpt/viz/CGridPlaneXY.h>
 #include <mrpt/viz/CPointCloud.h>
 #include <mrpt/viz/CPointCloudColoured.h>
@@ -105,7 +104,6 @@ void setBackFacing(
     mrpt::viz::VisualObjectParams_Points& glPts, const mrpt::maps::CPointsMap& pts,
     const mp2p_icp::render_params_point_layer_t& p)
 {
-#if MRPT_VERSION >= 0x030504
     if (!p.hideBackFacing)
     {
         return;
@@ -115,11 +113,6 @@ void setBackFacing(
         d.fromNormals ? p.backFacingMaxAngleNormals_deg : p.backFacingMaxAngleView_deg);
     glPts.setPointDirections(std::move(d.directions));
     glPts.enableHideBackFacingPoints(true);
-#else
-    (void)glPts;
-    (void)pts;
-    (void)p;
-#endif
 }
 
 inline bool isFiniteXYZ(const mrpt::math::TPoint3Df& p)
@@ -974,12 +967,7 @@ const mrpt::maps::CPointsMap* mp2p_icp::MapToPointsMapView(const mrpt::maps::CMe
     {
         return pts;
     }
-#if defined(MRPT_HAS_METRIC_MAP_POINTS_VIEW)
     return mrpt::maps::asPointsMap(map);
-#else
-    // No generic point cloud view in MRPT < 3.5.3.
-    return nullptr;
-#endif
 }
 
 const mrpt::maps::NearestNeighborsCapable* mp2p_icp::MapToNN(
