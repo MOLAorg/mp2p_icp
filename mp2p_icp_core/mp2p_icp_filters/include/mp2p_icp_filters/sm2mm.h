@@ -89,6 +89,11 @@ struct sm2mm_options_t
  * ENU frame (via `T_enu_to_map \oplus robotPose`) before being handed to the
  * generators, and the output map is tagged with the corresponding
  * georeferencing metadata (with `T_enu_to_map` set to identity).
+ *
+ * Variables of each keyframe, for the pipeline formulas: `robot_x`, `robot_y`,
+ * `robot_z`, `robot_yaw`, `robot_pitch`, `robot_roll` (its pose), `vx`, `vy`,
+ * `vz`, `wx`, `wy`, `wz` (its twist, if stored), and `place_id`: the id of the
+ * place stored in its metadata (KeyframePlace), or -1 if it has none.
  */
 void simplemap_to_metricmap(
     const mrpt::maps::CSimpleMap& sm, mp2p_icp::metric_map_t& outMap,

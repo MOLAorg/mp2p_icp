@@ -135,7 +135,8 @@ not break anything.
 `graph_partition.h` (sparse normalized cuts: Lanczos Fiedler vector plus a sweep cut, Eigen only),
 `simplemap_partition.h` (submaps of keyframes that see the same place, stored as the `place` entry
 of each keyframe's metadata, the smooth up field) and `level_by_place.h` (positions solved on a graph, not integrated in time). Used by
-`sm-cli partition` and `sm-cli level-walls --by-submap`, and by live partitions of growing maps
+`sm-cli partition`, `sm-cli info` (lists the stored places), `sm-cli level-walls --by-submap`, sm2mm
+(the `place_id` variable, with `FilterSetPointCloudField`), and by live partitions of growing maps
 (signature updates with `keep_signatures`, warm-started cuts, an optional clear-cut test that flags
 parts as unclear instead of cutting paths in the open). Outputs must not depend on the thread
 count: parallel loops write only their own slots, and ties break by index.

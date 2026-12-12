@@ -79,6 +79,33 @@ the default voxel size can be changed from the command line:
     This is a subset of the YAML syntax of MOLA launch files, which also supports ``$include{}`` and ``$(cmd)``.
     To use those too, expand the file first with ``mola-yaml-parser``.
 
+.. _sm2mm_keyframe_variables:
+
+Keyframe variables
+------------------
+
+Formulas in filter parameters (e.g. ``center: [robot_x, robot_y, robot_z]``) may also use these variables, set for
+each keyframe as it is processed:
+
+- ``robot_x``, ``robot_y``, ``robot_z``, ``robot_yaw``, ``robot_pitch``, ``robot_roll``: the keyframe pose.
+- ``vx``, ``vy``, ``vz``, ``wx``, ``wy``, ``wz``: its twist, if the simple-map has one (used to de-skew).
+- ``place_id``: the place stored in its metadata, e.g. by ``sm-cli partition`` or by a live partition while mapping,
+  or -1 if it has none.
+
+For example, to build a map whose points have the place of their keyframe as the ``place`` field, add this to a pipeline,
+on the layer of each keyframe before it is merged into the map (e.g. after ``FilterDeskew`` in
+``sm2mm_no_decim_imu.yaml``):
+
+.. code-block:: yaml
+
+      - class_name: mp2p_icp_filters::FilterSetPointCloudField
+        params:
+          pointcloud_layer: 'deskewed'
+          field_name: 'place'
+          value: 'place_id'
+
+The map can then be colored by that field, e.g. ``mm-render map.mm -o places.png --colormap jet --colormap-field place --colormap-outliers 0``.
+
 
 |
 

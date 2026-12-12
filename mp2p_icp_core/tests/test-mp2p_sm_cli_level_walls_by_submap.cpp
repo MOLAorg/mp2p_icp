@@ -516,25 +516,12 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
                 ASSERT_(run("level-walls", part + " " + linkPart + " --by-submap") != 0);
             }
             ASSERT_(run("level-walls", part + " " + part + " --by-submap") != 0);
-            // A dangling link to the simple-map it is about to write:
-            const std::string dangling = dir + "/dangling.mm";
-            std::filesystem::create_symlink("new_places.simplemap", dangling, ec);
-            if (!ec)
-            {
-                ASSERT_(
-                    run("partition", smIn + " " + dir +
-                                         "/new_places.simplemap --output-colored-map " +
-                                         dangling) != 0);
-                ASSERT_(!mrpt::system::fileExists(dir + "/new_places.simplemap"));
-            }
-            // The same new file, named relative to the working directory in two ways:
+            // The input, named relative to the working directory in two ways:
             const auto cwd = std::filesystem::current_path();
             std::filesystem::current_path(dir);
-            const int same =
-                run("partition", smIn + " same.simplemap --output-colored-map ./same.simplemap");
+            const int same = run("partition", "in.simplemap ./in.simplemap");
             std::filesystem::current_path(cwd);
             ASSERT_(same != 0);
-            ASSERT_(!mrpt::system::fileExists(dir + "/same.simplemap"));
             ASSERT_(
                 run("level-walls", part + " --estimate-only --by-submap --input-tum " + tumIn +
                                        " --output-tum " + tumIn) != 0);

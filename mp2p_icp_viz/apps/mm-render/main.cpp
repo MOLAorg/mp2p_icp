@@ -57,8 +57,9 @@ std::vector<double>      argTarget;
 double                   argFov = 45.0;
 std::string              argBackground{"FFFFFF"};
 std::string              argColormap;
-float                    argPointSize = 1.0f;
-bool                     argSSAO      = false;
+std::string              argColormapField = "z";
+float                    argPointSize     = 1.0f;
+bool                     argSSAO          = false;
 // A few stray points must not squeeze the whole map into one color. Lower than
 // mm-viewer's default: most points of a map are near the ground, so cutting
 // more would saturate everything above the walls.
@@ -128,7 +129,7 @@ mrpt::viz::CSetOfObjects::Ptr render_layer(const mrpt::maps::CMetricMap::Ptr& la
     else
     {
         rp.colorMode->colorMap          = kColormaps.at(argColormap);
-        rp.colorMode->recolorizeByField = "z";
+        rp.colorMode->recolorizeByField = argColormapField;
         if (argColormapOutliers > 0)
         {
             rp.colorMode->autoBoundingBoxOutliersPercentile = argColormapOutliers;
@@ -280,13 +281,18 @@ int main(int argc, char** argv)
         ->capture_default_str();
     cmd.add_option(
            "--colormap", argColormap,
-           "Recolor points and voxels by height with this colormap (default: keep the "
-           "layer colors; voxel maps use 'jet')")
+           "Recolor points and voxels with this colormap, by height or by --colormap-field "
+           "(default: keep the layer colors; voxel maps use 'jet')")
         ->check(CLI::IsMember({"jet", "hot", "gray"}));
+    cmd.add_option(
+           "--colormap-field", argColormapField,
+           "With --colormap, the point field to color point clouds by, e.g. 'intensity' or a "
+           "field added by a pipeline (voxel maps are always colored by height)")
+        ->capture_default_str();
     cmd.add_option(
            "--colormap-outliers", argColormapOutliers,
            "With --colormap, fraction of the lowest and of the highest points left out when "
-           "fitting the colormap to the point heights, so a few stray points do not squeeze "
+           "fitting the colormap to the point values, so a few stray points do not squeeze "
            "the rest into one color (0: use the full range)")
         ->check(CLI::Range(0.0f, 0.25f))
         ->capture_default_str();

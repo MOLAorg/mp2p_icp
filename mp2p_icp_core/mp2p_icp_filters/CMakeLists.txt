@@ -46,6 +46,7 @@ set(LIB_SRCS
   src/FilterRangeBiasCorrection.cpp
   src/FilterRemoveByVoxelOccupancy.cpp
   src/FilterRemovePointCloudField.cpp
+  src/FilterSetPointCloudField.cpp
   src/FilterRenameLayer.cpp
   src/FilterNormals.cpp
   src/FilterPointCovariances.cpp
@@ -108,6 +109,7 @@ set(LIB_PUBLIC_HDRS
   include/mp2p_icp_filters/FilterRemoveByVoxelOccupancy.h
   include/mp2p_icp_filters/FilterRenameLayer.h
   include/mp2p_icp_filters/FilterRemovePointCloudField.h
+  include/mp2p_icp_filters/FilterSetPointCloudField.h
   include/mp2p_icp_filters/FilterNormals.h
   include/mp2p_icp_filters/FilterPointCovariances.h
   include/mp2p_icp_filters/FilterSOR.h

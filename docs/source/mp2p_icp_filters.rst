@@ -1539,6 +1539,42 @@ in the map to a new name. If a layer with the output name already exists, it is 
 
 ---
 
+Filter: `FilterSetPointCloudField`
+------------------------------------
+
+**Description**: Sets a ``float`` field of every point of a point cloud layer to one value, registering the field if the
+layer does not have it yet. The value may be a formula of the pipeline variables, so in ``sm2mm`` it can tag the points
+of each keyframe with something about that keyframe, e.g. ``place_id``, the place stored in its metadata (-1 if none;
+see :ref:`sm2mm pipelines <sm2mm_pipelines>`).
+
+**Important**: in ``sm2mm``, apply it to the layer of the keyframe being processed (e.g. ``deskewed``), before it is
+merged into the layers that accumulate the map: applied to one of those, it would set the field of all the points so far.
+The layer must be able to hold custom fields (e.g. ``mrpt::maps::CGenericPointsMap``, not ``CSimplePointsMap``), and a
+field of that name and another type is an error.
+
+**Parameters**:
+
+* **pointcloud_layer** (:cpp:type:`std::string`, default: `raw`): The point cloud layer to process.
+
+* **field_name** (:cpp:type:`std::string`, required): The field to set (e.g. ``place``).
+
+* **value** (``double``, required): The value of the field in all points: a number or a formula of the pipeline variables.
+
+.. code-block:: yaml
+
+    filters:
+      #...
+      # Tag the points of each keyframe with its place:
+      - class_name: mp2p_icp_filters::FilterSetPointCloudField
+        params:
+          pointcloud_layer: 'deskewed'
+          field_name: 'place'
+          value: 'place_id'
+
+|
+
+---
+
 Filter: `FilterSOR`
 -------------------
 

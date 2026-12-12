@@ -43,9 +43,10 @@ Usage
                                   Vertical field of view, in degrees (up to 179). Use 0 for orthographic
       --background TEXT [FFFFFF]  Background color, as a hex RRGGBB string
       --colormap TEXT:{jet,hot,gray}
-                                  Recolor points and voxels by height with this colormap (default: keep the layer colors; voxel maps use 'jet')
+                                  Recolor points and voxels with this colormap, by height or by --colormap-field (default: keep the layer colors; voxel maps use 'jet')
+      --colormap-field TEXT [z]   With --colormap, the point field to color point clouds by, e.g. 'intensity' or a field added by a pipeline (voxel maps are always colored by height)
       --colormap-outliers FLOAT:FLOAT in [0 - 0.25] [0.005]
-                                  With --colormap, fraction of the lowest and of the highest points left out when fitting the colormap to the point heights, so a few stray points do not squeeze the rest into one color (0: use the full range)
+                                  With --colormap, fraction of the lowest and of the highest points left out when fitting the colormap to the point values, so a few stray points do not squeeze the rest into one color (0: use the full range)
       --point-size FLOAT [1]      Point size, in pixels
       --ssao                      Enable screen-space ambient occlusion
 
@@ -64,6 +65,13 @@ Render one point cloud layer, recolored by height, with bigger points:
 .. code-block:: bash
 
     mm-render myMap.mm -y points -o points.png --colormap jet --point-size 2.5
+
+Render a map from above, colored by the place of each keyframe (a ``place`` field added in
+:ref:`sm2mm <sm2mm_keyframe_variables>`), with the full range of place ids:
+
+.. code-block:: bash
+
+    mm-render places.mm -o places.png --elevation 90 --colormap jet --colormap-field place --colormap-outliers 0
 
 Render several layers of the same map from a fixed camera, so all images can be
 compared side by side (e.g. maps generated with :ref:`sm2mm <app_sm2mm>` from a
