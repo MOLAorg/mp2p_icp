@@ -3,8 +3,10 @@ the automatic import of the `mola_metric_maps` Python module when a `mola::`
 class is not registered.
 
 The tests with a real MOLA map are skipped if the dataset (mola_test_datasets)
-or the plugin library (libmola_metric_maps.so) are not available. The others
-use a fake `mola_metric_maps` module.
+or the plugin library (libmola_metric_maps.so) are not available, or if the
+plugin was built against another version of mp2p_icp (e.g. a binary package,
+right after a version bump here). The others use a fake `mola_metric_maps`
+module.
 """
 
 from __future__ import annotations
@@ -118,12 +120,25 @@ def plugin_map_file(datasets_dir):
     return f
 
 
+# Printed by MRPT when a class name is registered again by another library: a
+# plugin built against another version of mp2p_icp loads a second copy of its
+# libraries, whose classes replace these ones for the rest of the process, and
+# maps no longer load ("Stored class does not match with existing object")
+CLASS_OVERWRITTEN = "overwriting already registered className=`mp2p_icp::"
+
+
 @pytest.fixture(scope="module")
 def plugin_map(plugin_map_file):
-    try:
-        mp2p_icp.load_plugins(PLUGIN)
-    except RuntimeError as e:
-        pytest.skip(f"{PLUGIN} not available: {e}")
+    # Tried in a new process first, so a plugin that cannot work here leaves
+    # this one untouched:
+    code = "import sys, mp2p_icp; mp2p_icp.load_plugins(sys.argv[1])"
+    r = subprocess.run([sys.executable, "-c", code, PLUGIN], capture_output=True, text=True)
+    if r.returncode != 0:
+        lines = r.stderr.strip().splitlines()
+        pytest.skip(f"{PLUGIN} not available: {lines[-1] if lines else r.returncode}")
+    if CLASS_OVERWRITTEN in r.stderr:
+        pytest.skip(f"{PLUGIN} was built against another version of mp2p_icp")
+    mp2p_icp.load_plugins(PLUGIN)
     return mp2p_icp.MetricMap.from_file(plugin_map_file)
 
 
