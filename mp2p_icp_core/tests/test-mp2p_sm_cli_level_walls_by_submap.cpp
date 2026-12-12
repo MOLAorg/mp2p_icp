@@ -18,6 +18,7 @@
  */
 
 #include <mp2p_icp/keyframe_metadata.h>
+#include <mp2p_icp/metricmap.h>
 #include <mp2p_icp_filters/simplemap_partition.h>
 #include <mrpt/core/bits_math.h>
 #include <mrpt/core/exceptions.h>
@@ -37,6 +38,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <set>
 #include <sstream>
 #include <string>
@@ -416,6 +418,53 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         for (const auto s : high)
         {
             ASSERT_(lowFirst.count(s) == 0);
+        }
+
+        // The stored places, drawn again without a new cut: each point has the
+        // id of a place and one color per place
+        {
+            const std::string mmFile = dir + "/places.mm";
+            ASSERT_EQUAL_(
+                run("partition", part + " --from-places --output-colored-map " + mmFile), 0);
+            mp2p_icp::metric_map_t mm;
+            ASSERT_(mm.load_from_file(mmFile));
+            const auto* pts = mp2p_icp::MapToPointsMap(*mm.layers.at("submaps"));
+            ASSERT_(pts && pts->size() > 0 && pts->hasColor_u8());
+            const auto* ids = pts->getPointsBufferRef_float_field("submap");
+            const auto* rs  = pts->getPointsBufferRef_uint8_field("color_r");
+            const auto* gs  = pts->getPointsBufferRef_uint8_field("color_g");
+            const auto* bs  = pts->getPointsBufferRef_uint8_field("color_b");
+            ASSERT_(ids && rs && gs && bs);
+            std::map<uint32_t, uint32_t> colorOfId;
+            for (size_t i = 0; i < pts->size(); i++)
+            {
+                const auto id  = static_cast<uint32_t>((*ids)[i]);
+                const auto rgb = (static_cast<uint32_t>((*rs)[i]) << 16) |
+                                 (static_cast<uint32_t>((*gs)[i]) << 8) | (*bs)[i];
+                ASSERT_EQUAL_(colorOfId.emplace(id, rgb).first->second, rgb);
+            }
+            std::set<uint32_t> storedIds;
+            for (const auto& kf : smPart)
+            {
+                storedIds.insert(mp2p_icp_filters::KeyframePlace::FromKeyframe(*kf.sf)->id);
+            }
+            std::set<uint32_t> drawnIds;
+            std::set<uint32_t> colors;
+            for (const auto& [id, rgb] : colorOfId)
+            {
+                drawnIds.insert(id);
+                colors.insert(rgb);
+            }
+            ASSERT_(drawnIds == storedIds);
+            ASSERT_EQUAL_(colors.size(), colorOfId.size());
+
+            // No simple-map is written, nor the map over the input:
+            const std::string extra = dir + "/extra.simplemap";
+            ASSERT_(run("partition", part + " " + extra + " --from-places") != 0);
+            ASSERT_(!mrpt::system::fileExists(extra));
+            ASSERT_(run("partition", part + " --from-places --output-colored-map " + part) != 0);
+            // A map without places:
+            ASSERT_(run("partition", smIn + " --from-places") != 0);
         }
 
         const auto before = revisitError(mapPath, truth);

@@ -259,6 +259,7 @@ Splits the keyframes of a simple-map into submaps that observe the same place, w
 .. code-block:: bash
 
     sm-cli partition <input.simplemap> <output.simplemap>
+    sm-cli partition <input.simplemap> --from-places
         [--pipeline <sm2mm-pipeline.yaml>]  # keyframes to points (default: built-in)
         [--sample-distance 2.0]             # distance between graph nodes [m]
         [--sample-angle-deg 30]             # rotation between graph nodes [deg]
@@ -268,7 +269,7 @@ Splits the keyframes of a simple-map into submaps that observe the same place, w
         [--max-ncut 0.2]                    # split only below this normalized cut
         [--max-cut-contrast 0]              # split only at clear cuts (0: no test)
         [--min-submap-nodes 5]              # fewest nodes on each side of a split
-        [--output-colored-map <out.mm>]     # points with a 'submap' field
+        [--output-colored-map <out.mm>]     # points with their place id and color
 
 How it works:
 
@@ -306,6 +307,17 @@ the graph options (see ``--by-submap`` above). Every other metadata entry is kep
 and ``simplemap_partition_from_places()`` reads them back and builds their graph again. Files the keyframes refer to
 (``<input>_Images/``, e.g. lazy-loaded scans or images) are not copied: link or copy that directory as
 ``<output>_Images/``.
+
+``--output-colored-map`` also writes the keyframe points (one per 0.2 m voxel) as a metric map, each point with the
+place id of its keyframe as the ``submap`` field and one RGB color per place (unpartitioned places are pale), ready for
+``mm-viewer``, ``mm-render`` or ``mm2las``. With ``--from-places``, the places already stored in the input (by this
+command, or by a live partition such as the one of a mapper) are listed and drawn instead of cutting the map again,
+and no simple-map is written:
+
+.. code-block:: bash
+
+    sm-cli partition map.simplemap --from-places --output-colored-map places.mm
+    mm-render places.mm -o places.png --elevation 90
 
 The same functions build partitions live, as a map grows (e.g. a mapper's keyframes): the overlap graph takes
 signature updates of existing nodes when their poses change (``KeyframeOverlapGraph::update_nodes()``, with

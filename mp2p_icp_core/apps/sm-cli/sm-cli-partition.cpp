@@ -23,6 +23,7 @@
 #include <mp2p_icp_filters/simplemap_partition.h>
 #include <mp2p_icp_filters/sm2mm.h>
 #include <mrpt/core/exceptions.h>
+#include <mrpt/img/color_maps.h>
 #include <mrpt/io/lazy_load_path.h>
 #include <mrpt/maps/CGenericPointsMap.h>
 #include <mrpt/system/filesystem.h>
@@ -38,15 +39,31 @@ namespace
 {
 int printCommandsPartition(bool showErrorMsg);
 
-// Keyframe points with their submap as the "submap" field, one point per 0.2 m
-// voxel (the first one seen)
+// One color per place, the same palette as the live place view in MOLA: golden-ratio
+// steps in hue, so consecutive ids look different; unclear places are pale.
+mrpt::img::TColor placeColor(uint32_t id, bool unclear)
+{
+    constexpr double GOLDEN = 0.61803398874989484820;
+    const double     h      = std::fmod(0.11 + GOLDEN * static_cast<double>(id), 1.0);
+    const double     s      = unclear ? 0.18 : (id % 2 == 0 ? 0.80 : 0.60);
+    const double     v      = unclear ? 0.80 : (id % 3 == 0 ? 0.95 : 0.80);
+    return mrpt::img::hsv2rgb(static_cast<float>(h), static_cast<float>(s), static_cast<float>(v))
+        .asTColor();
+}
+
+// Keyframe points with the place id of their submap as the "submap" field and
+// its color, one point per 0.2 m voxel (the first one seen)
 void writeColoredMap(
     const mrpt::maps::CSimpleMap& sm, const mrpt::containers::yaml& pipeline,
     const mp2p_icp_filters::SimplemapPartition& part, const std::string& file)
 {
     constexpr double voxel = 0.2;
-    auto             pc    = mrpt::maps::CGenericPointsMap::Create();
+    using mrpt::maps::CPointsMap;
+    auto pc = mrpt::maps::CGenericPointsMap::Create();
     pc->registerField_float("submap");
+    pc->registerField_uint8(CPointsMap::POINT_FIELD_COLOR_Ru8);
+    pc->registerField_uint8(CPointsMap::POINT_FIELD_COLOR_Gu8);
+    pc->registerField_uint8(CPointsMap::POINT_FIELD_COLOR_Bu8);
     std::unordered_set<uint64_t> seen;
     for (size_t k = 0; k < sm.size(); k++)
     {
@@ -56,7 +73,12 @@ void writeColoredMap(
         opts.end_index   = k;
         mp2p_icp::metric_map_t mm;
         mp2p_icp_filters::simplemap_to_metricmap(sm, mm, pipeline, opts);
-        const auto submap = static_cast<float>(part.keyframe_submap[k]);
+        const uint32_t s  = part.keyframe_submap[k];
+        const uint32_t id = part.submap_ids.empty() ? s : part.submap_ids[s];
+        const bool     unclear =
+            s < part.submap_flags.size() &&
+            (part.submap_flags[s] & mp2p_icp_filters::SimplemapPartition::SUBMAP_UNCLEAR);
+        const auto color = placeColor(id, unclear);
         for (const auto& [name, layer] : mm.layers)
         {
             const auto* src = mp2p_icp::MapToPointsMap(*layer);
@@ -77,7 +99,10 @@ void writeColoredMap(
                 if (seen.insert(key).second)
                 {
                     pc->insertPointFast(xs[i], ys[i], zs[i]);
-                    pc->insertPointField_float("submap", submap);
+                    pc->insertPointField_float("submap", static_cast<float>(id));
+                    pc->insertPointField_uint8(CPointsMap::POINT_FIELD_COLOR_Ru8, color.R);
+                    pc->insertPointField_uint8(CPointsMap::POINT_FIELD_COLOR_Gu8, color.G);
+                    pc->insertPointField_uint8(CPointsMap::POINT_FIELD_COLOR_Bu8, color.B);
                 }
             }
         }
@@ -87,6 +112,25 @@ void writeColoredMap(
     out.layers["submaps"] = pc;
     ASSERTMSG_(out.save_to_file(file), "Error writing --output-colored-map: " + file);
     std::cout << "Map of submaps (" << pc->size() << " points) written to: '" << file << "'\n";
+}
+
+// Each keyframe keeps its place in its metadata, under "place"
+void writePlaces(
+    mrpt::maps::CSimpleMap& sm, const mp2p_icp_filters::SimplemapPartitionParams& p,
+    const mp2p_icp_filters::SimplemapPartition& part, const std::string& inFile,
+    const std::string& outFile)
+{
+    mp2p_icp_filters::write_keyframe_places(sm, part, mp2p_icp_filters::partition_params_hash(p));
+    ASSERTMSG_(sm.saveToFile(outFile), "Error writing the output simple-map: " + outFile);
+    std::cout << "Simple-map with the place of each keyframe written to: '" << outFile << "'\n";
+    if (const auto inImages = mrpt::system::fileNameChangeExtension(inFile, "") + "_Images";
+        mrpt::system::directoryExists(inImages))
+    {
+        std::cout << "Note: its keyframes refer to files in '" << inImages
+                  << "', which are not copied: link or copy that directory as '"
+                  << mrpt::system::fileNameChangeExtension(outFile, "") + "_Images"
+                  << "' to load them from the output.\n";
+    }
 }
 
 }  // namespace
@@ -117,20 +161,25 @@ int commandPartition()
     {
         return printCommandsPartition(false);
     }
-    if (lstCmds.size() != 3)
+    // With --from-places, the places stored in the input are read: no output simple-map
+    const bool fromPlaces = cli->arg_from_places;
+    if (lstCmds.size() != (fromPlaces ? 2U : 3U))
     {
         return printCommandsPartition(true);
     }
 
     const std::string inFile  = lstCmds.at(1);
-    const std::string outFile = lstCmds.at(2);
+    const std::string outFile = fromPlaces ? std::string() : lstCmds.at(2);
 
     // Checked before the map is loaded: no output may overwrite the input or another output
     {
         const std::string& mapOut = cli->arg_output_colored_map;
-        ASSERTMSG_(!same_file(outFile, inFile), "The output simple-map must not be the input one");
         ASSERTMSG_(
-            mapOut.empty() || (!same_file(mapOut, inFile) && !same_file(mapOut, outFile)),
+            fromPlaces || !same_file(outFile, inFile),
+            "The output simple-map must not be the input one");
+        ASSERTMSG_(
+            mapOut.empty() ||
+                (!same_file(mapOut, inFile) && (fromPlaces || !same_file(mapOut, outFile))),
             "--output-colored-map must not be the input nor the output simple-map");
     }
 
@@ -148,7 +197,8 @@ int commandPartition()
     const auto p = partitionParamsFromCli();
 
     mp2p_icp_filters::SimplemapPartitionStats stats;
-    const auto part = mp2p_icp_filters::partition_simplemap(sm, p, &stats);
+    const auto part = fromPlaces ? mp2p_icp_filters::simplemap_partition_from_places(sm, p, &stats)
+                                 : mp2p_icp_filters::partition_simplemap(sm, p, &stats);
 
     const auto groups = part.submap_keyframes();
     std::cout << mrpt::format(
@@ -174,26 +224,22 @@ int commandPartition()
         {
             visits += (i == 0 || g[i] != g[i - 1] + 1) ? 1 : 0;
         }
-        const bool unclear =
-            s < part.submap_flags.size() &&
-            (part.submap_flags[s] & mp2p_icp_filters::SimplemapPartition::SUBMAP_UNCLEAR);
+        const uint32_t flags   = s < part.submap_flags.size() ? part.submap_flags[s] : 0U;
+        const bool     unclear = flags & mp2p_icp_filters::SimplemapPartition::SUBMAP_UNCLEAR;
+        const bool     closed  = flags & mp2p_icp_filters::SimplemapPartition::SUBMAP_CLOSED;
+        const auto     place   = s < part.submap_ids.size()
+                                     ? mrpt::format(" (place %u)", part.submap_ids[s])
+                                     : std::string();
         std::cout << mrpt::format(
-            "Submap %zu: %zu keyframes in %zu visits, first %zu, last %zu%s\n", s, g.size(), visits,
-            g.empty() ? 0UL : g.front(), g.empty() ? 0UL : g.back(),
-            unclear ? " (unclear: no clear boundary inside)" : "");
+            "Submap %zu%s: %zu keyframes in %zu visits, first %zu, last %zu%s%s\n", s,
+            place.c_str(), g.size(), visits, g.empty() ? 0UL : g.front(),
+            g.empty() ? 0UL : g.back(), unclear ? " (unclear: no clear boundary inside)" : "",
+            closed ? " (closed)" : "");
     }
 
-    // Each keyframe keeps its place in its metadata, under "place":
-    mp2p_icp_filters::write_keyframe_places(sm, part, mp2p_icp_filters::partition_params_hash(p));
-    ASSERTMSG_(sm.saveToFile(outFile), "Error writing the output simple-map: " + outFile);
-    std::cout << "Simple-map with the place of each keyframe written to: '" << outFile << "'\n";
-    if (const auto inImages = mrpt::system::fileNameChangeExtension(inFile, "") + "_Images";
-        mrpt::system::directoryExists(inImages))
+    if (!fromPlaces)
     {
-        std::cout << "Note: its keyframes refer to files in '" << inImages
-                  << "', which are not copied: link or copy that directory as '"
-                  << mrpt::system::fileNameChangeExtension(outFile, "") + "_Images"
-                  << "' to load them from the output.\n";
+        writePlaces(sm, p, part, inFile, outFile);
     }
 
     if (!cli->arg_output_colored_map.empty())
@@ -221,6 +267,7 @@ int printCommandsPartition(bool showErrorMsg)
         R"XXX(Usage:
 
     sm-cli partition <input.simplemap> <output.simplemap>
+    sm-cli partition <input.simplemap> --from-places
         [--pipeline <sm2mm-pipeline.yaml>]  # keyframes to points (default: built-in)
         [--sample-distance 2.0]             # distance between graph nodes [m]
         [--sample-angle-deg 30]             # rotation between graph nodes [deg]
@@ -230,7 +277,7 @@ int printCommandsPartition(bool showErrorMsg)
         [--max-ncut 0.2]                    # split only below this normalized cut
         [--max-cut-contrast 0]              # split only at clear cuts (0: no test)
         [--min-submap-nodes 5]              # fewest nodes on each side of a split
-        [--output-colored-map <out.mm>]     # points with a 'submap' field
+        [--output-colored-map <out.mm>]     # points with their place id and color
 
 Splits the keyframes into submaps that observe the same place, whenever they
 were visited: keyframes are sampled (graph nodes), each one is turned into
@@ -251,6 +298,13 @@ metadata (the "place" entry of the keyframe metadata comment: the submap id,
 its flags, and a hash of the graph options). Other metadata is kept. It is read by
 `sm-cli level-walls --by-submap`. Files the keyframes refer to (in
 <input>_Images/) are not copied: link or copy them as <output>_Images/.
+
+With --from-places, the places already stored in the input (by this command or
+by a live partition, e.g. in a mapper) are listed instead of cutting again, and
+no simple-map is written. With --output-colored-map, they are drawn too.
+
+The colored map has the points of the keyframes (0.2 m voxels), each one with
+its place id as the 'submap' field and one RGB color per place.
 
 )XXX");
 

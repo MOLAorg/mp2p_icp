@@ -77,6 +77,7 @@ struct cli_flags
     double      arg_max_cut_contrast   = 0;
     size_t      arg_min_submap_nodes   = 5;
     std::string arg_output_colored_map;
+    bool        arg_from_places = false;
 
     // Option handles, kept to reproduce TCLAP's isSet() semantics exactly
     // (distinguishing "not passed" from "passed with the default value").
@@ -220,7 +221,12 @@ struct cli_flags
             "partition: fewest sampled keyframes on each side of a split");
         cmd.add_option(
             "--output-colored-map", arg_output_colored_map,
-            "partition: also write a metric map (.mm) whose points have a 'submap' field");
+            "partition: also write a metric map (.mm) of the keyframe points, each one with its "
+            "place id as the 'submap' field and the color of its place");
+        cmd.add_flag(
+            "--from-places", arg_from_places,
+            "partition: list (and with --output-colored-map, draw) the places stored in the "
+            "input, without cutting again or writing a simple-map");
 
         cmd.add_flag("-h,--help", argHelp, "Shows more detailed help for command");
         cmd.add_flag("--version", argVersion, "Shows program version and exits");
