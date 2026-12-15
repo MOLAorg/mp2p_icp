@@ -45,9 +45,24 @@ Build via colcon only (except the Python wheel). Each library exports its own CM
 
 ## CLI applications
 
-Argument parsing uses CLI11. Core: `mm2kml`, `mm2las`, `mm2ply`, `mm2txt`, `mm2grid`, `mm-filter`,
-`mm-info`, `mm-georef`, `mm-merge`, `sm2mm`, `sm-cli`, `icp-run`, `kitti2mm`, `txt2mm`,
-`rawlog-filter`. Viz: `mm-viewer`, `mm-render` (off-screen, no GUI), `icp-log-viewer`.
+Argument parsing uses CLI11. Each app has one role, set by what it reads and writes. A new
+feature goes to the app whose role it fits, never to whichever one is at hand:
+
+- `sm2mm`: the **only** app that builds a metric map (`.mm`) from a simple-map, always through
+  a user pipeline (de-skew, filters, layers). Anything a map built from keyframes should carry
+  (e.g. the place of each keyframe) is a pipeline variable or a filter, not an option of
+  another app.
+- `sm-cli`: simple-map in; simple-map, trajectory (TUM), rawlog or text out (inspect, cut,
+  join, transform, level, partition). It **never writes `.mm` files**; it may build clouds in
+  memory with `simplemap_to_metricmap()` for its own analysis (e.g. `level-walls`).
+- `.mm` in: `mm-filter` (`.mm` to `.mm` through a pipeline), `mm-merge`, `mm-georef`,
+  `mm-info`, and the exports `mm2las`, `mm2ply`, `mm2txt`, `mm2kml`, `mm2grid`.
+- Other formats to `.mm`: `txt2mm` (CSV/TXT), `kitti2mm` (KITTI `.bin`).
+- `rawlog-filter`: rawlog to rawlog through a pipeline. `icp-run`: one ICP run between two
+  clouds or maps.
+- Viz: `mm-viewer` and `mm-render` (off-screen, no GUI) show `.mm` files; `icp-log-viewer`
+  shows ICP logs.
+
 The PLY, LAS and TXT writers of `mm2ply`, `mm2las` and `mm2txt` live in `mp2p_icp_map`
 (`point_cloud_export.h`), shared with the Python API.
 
@@ -135,7 +150,8 @@ not break anything.
 `graph_partition.h` (sparse normalized cuts: Lanczos Fiedler vector plus a sweep cut, Eigen only),
 `simplemap_partition.h` (submaps of keyframes that see the same place, stored as the `place` entry
 of each keyframe's metadata, the smooth up field) and `level_by_place.h` (positions solved on a graph, not integrated in time). Used by
-`sm-cli partition` and `sm-cli level-walls --by-submap`, and by live partitions of growing maps
+`sm-cli partition`, `sm-cli info` (lists the stored places), `sm-cli level-walls --by-submap`, sm2mm
+(the `place_id` variable, with `FilterSetPointCloudField`), and by live partitions of growing maps
 (signature updates with `keep_signatures`, warm-started cuts, an optional clear-cut test that flags
 parts as unclear instead of cutting paths in the open). Outputs must not depend on the thread
 count: parallel loops write only their own slots, and ties break by index.

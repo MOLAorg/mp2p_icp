@@ -83,6 +83,10 @@ Refer to the tutorial for example data file and command line: :ref:`building-map
 
     sm-cli info <filename.simplemap>
 
+If the keyframes have places in their metadata (written by ``sm-cli partition``, or by a live partition while
+mapping), it also lists them: the keyframes of each place, its visits (runs of consecutive keyframes), its first and
+last keyframe, and its flags.
+
 |
 
 sm-cli level
@@ -268,7 +272,6 @@ Splits the keyframes of a simple-map into submaps that observe the same place, w
         [--max-ncut 0.2]                    # split only below this normalized cut
         [--max-cut-contrast 0]              # split only at clear cuts (0: no test)
         [--min-submap-nodes 5]              # fewest nodes on each side of a split
-        [--output-colored-map <out.mm>]     # points with a 'submap' field
 
 How it works:
 
@@ -306,6 +309,9 @@ the graph options (see ``--by-submap`` above). Every other metadata entry is kep
 and ``simplemap_partition_from_places()`` reads them back and builds their graph again. Files the keyframes refer to
 (``<input>_Images/``, e.g. lazy-loaded scans or images) are not copied: link or copy that directory as
 ``<output>_Images/``.
+
+``sm-cli info`` lists the stored places. To see them in a metric map, build it with ``sm2mm`` as usual, adding a
+``FilterSetPointCloudField`` with the pipeline variable ``place_id`` (see :ref:`sm2mm pipelines <sm2mm_pipelines>`).
 
 The same functions build partitions live, as a map grows (e.g. a mapper's keyframes): the overlap graph takes
 signature updates of existing nodes when their poses change (``KeyframeOverlapGraph::update_nodes()``, with

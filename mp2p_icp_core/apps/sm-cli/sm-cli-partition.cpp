@@ -18,77 +18,19 @@
  * @date   Nov 27, 2026
  */
 
-#include <mp2p_icp/metricmap.h>
 #include <mp2p_icp/yaml_variables.h>
 #include <mp2p_icp_filters/simplemap_partition.h>
-#include <mp2p_icp_filters/sm2mm.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/io/lazy_load_path.h>
-#include <mrpt/maps/CGenericPointsMap.h>
 #include <mrpt/system/filesystem.h>
 
-#include <algorithm>
-#include <cmath>
 #include <iostream>
-#include <unordered_set>
 
 #include "sm-cli.h"
 
 namespace
 {
 int printCommandsPartition(bool showErrorMsg);
-
-// Keyframe points with their submap as the "submap" field, one point per 0.2 m
-// voxel (the first one seen)
-void writeColoredMap(
-    const mrpt::maps::CSimpleMap& sm, const mrpt::containers::yaml& pipeline,
-    const mp2p_icp_filters::SimplemapPartition& part, const std::string& file)
-{
-    constexpr double voxel = 0.2;
-    auto             pc    = mrpt::maps::CGenericPointsMap::Create();
-    pc->registerField_float("submap");
-    std::unordered_set<uint64_t> seen;
-    for (size_t k = 0; k < sm.size(); k++)
-    {
-        mp2p_icp_filters::sm2mm_options_t opts;
-        opts.verbosity   = mrpt::system::LVL_WARN;
-        opts.start_index = k;
-        opts.end_index   = k;
-        mp2p_icp::metric_map_t mm;
-        mp2p_icp_filters::simplemap_to_metricmap(sm, mm, pipeline, opts);
-        const auto submap = static_cast<float>(part.keyframe_submap[k]);
-        for (const auto& [name, layer] : mm.layers)
-        {
-            const auto* src = mp2p_icp::MapToPointsMap(*layer);
-            if (!src)
-            {
-                continue;
-            }
-            const auto& xs = src->getPointsBufferRef_x();
-            const auto& ys = src->getPointsBufferRef_y();
-            const auto& zs = src->getPointsBufferRef_z();
-            for (size_t i = 0; i < src->size(); i++)
-            {
-                const auto ix  = static_cast<int64_t>(std::floor(xs[i] / voxel)) & 0x1FFFFF;
-                const auto iy  = static_cast<int64_t>(std::floor(ys[i] / voxel)) & 0x1FFFFF;
-                const auto iz  = static_cast<int64_t>(std::floor(zs[i] / voxel)) & 0x1FFFFF;
-                const auto key = (static_cast<uint64_t>(ix) << 42) |
-                                 (static_cast<uint64_t>(iy) << 21) | static_cast<uint64_t>(iz);
-                if (seen.insert(key).second)
-                {
-                    pc->insertPointFast(xs[i], ys[i], zs[i]);
-                    pc->insertPointField_float("submap", submap);
-                }
-            }
-        }
-    }
-    pc->mark_as_modified();
-    mp2p_icp::metric_map_t out;
-    out.layers["submaps"] = pc;
-    ASSERTMSG_(out.save_to_file(file), "Error writing --output-colored-map: " + file);
-    std::cout << "Map of submaps (" << pc->size() << " points) written to: '" << file << "'\n";
-}
-
 }  // namespace
 
 mp2p_icp_filters::SimplemapPartitionParams partitionParamsFromCli()
@@ -125,14 +67,8 @@ int commandPartition()
     const std::string inFile  = lstCmds.at(1);
     const std::string outFile = lstCmds.at(2);
 
-    // Checked before the map is loaded: no output may overwrite the input or another output
-    {
-        const std::string& mapOut = cli->arg_output_colored_map;
-        ASSERTMSG_(!same_file(outFile, inFile), "The output simple-map must not be the input one");
-        ASSERTMSG_(
-            mapOut.empty() || (!same_file(mapOut, inFile) && !same_file(mapOut, outFile)),
-            "--output-colored-map must not be the input nor the output simple-map");
-    }
+    // Checked before the map is loaded:
+    ASSERTMSG_(!same_file(outFile, inFile), "The output simple-map must not be the input one");
 
     mrpt::maps::CSimpleMap sm = read_input_sm_from_cli(inFile);
     ASSERT_(!sm.empty());
@@ -195,13 +131,6 @@ int commandPartition()
                   << mrpt::system::fileNameChangeExtension(outFile, "") + "_Images"
                   << "' to load them from the output.\n";
     }
-
-    if (!cli->arg_output_colored_map.empty())
-    {
-        const auto pipeline =
-            p.pipeline.empty() ? mp2p_icp_filters::decimated_keyframes_pipeline(0.2) : p.pipeline;
-        writeColoredMap(sm, pipeline, part, cli->arg_output_colored_map);
-    }
     return 0;
 }
 
@@ -230,7 +159,6 @@ int printCommandsPartition(bool showErrorMsg)
         [--max-ncut 0.2]                    # split only below this normalized cut
         [--max-cut-contrast 0]              # split only at clear cuts (0: no test)
         [--min-submap-nodes 5]              # fewest nodes on each side of a split
-        [--output-colored-map <out.mm>]     # points with a 'submap' field
 
 Splits the keyframes into submaps that observe the same place, whenever they
 were visited: keyframes are sampled (graph nodes), each one is turned into
@@ -249,7 +177,8 @@ but no clear one; such submaps are kept whole and flagged as unclear.
 The output is the same simple-map, with the place of each keyframe in its
 metadata (the "place" entry of the keyframe metadata comment: the submap id,
 its flags, and a hash of the graph options). Other metadata is kept. It is read by
-`sm-cli level-walls --by-submap`. Files the keyframes refer to (in
+`sm-cli level-walls --by-submap`, listed by `sm-cli info`, and available to sm2mm
+pipelines as the variable `place_id`. Files the keyframes refer to (in
 <input>_Images/) are not copied: link or copy them as <output>_Images/.
 
 )XXX");

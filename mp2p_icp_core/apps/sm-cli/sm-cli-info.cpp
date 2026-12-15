@@ -12,15 +12,96 @@
  SPDX-License-Identifier: BSD-3-Clause
 */
 
+#include <mp2p_icp_filters/simplemap_partition.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/maps/CSimpleMap.h>
 #include <mrpt/math/TBoundingBox.h>
 #include <mrpt/poses/CPose3D.h>
 #include <mrpt/system/filesystem.h>
 
+#include <iostream>
+#include <map>
+#include <optional>
+#include <string>
+#include <variant>
+
 #include "sm-cli.h"
 
 static int printCommandsInfo(bool showErrorMsg);
+
+namespace
+{
+// Places stored in the keyframe metadata (e.g. by `sm-cli partition`), if any
+void printPlaces(const mrpt::maps::CSimpleMap& sm)
+{
+    struct PlaceSummary
+    {
+        mp2p_icp_filters::KeyframePlace place;  // as in its first keyframe
+        size_t                          keyframes = 0;
+        size_t                          visits    = 0;  // runs of consecutive keyframes
+        size_t                          first     = 0;
+        size_t                          last      = 0;
+    };
+    std::map<uint32_t, PlaceSummary> places;
+    size_t                           withPlace = 0;
+    std::optional<uint32_t>          previous;
+    for (size_t k = 0; k < sm.size(); k++)
+    {
+        const auto& sf = sm.get(k).sf;
+        const auto  p  = sf ? mp2p_icp_filters::KeyframePlace::FromKeyframe(*sf) : std::nullopt;
+        if (!p)
+        {
+            previous.reset();
+            continue;
+        }
+        withPlace++;
+        auto [it, isNew] = places.try_emplace(p->id);
+        auto& summary    = it->second;
+        if (isNew)
+        {
+            summary.place = *p;
+            summary.first = k;
+        }
+        summary.keyframes++;
+        summary.last = k;
+        if (previous != p->id)
+        {
+            summary.visits++;
+        }
+        previous = p->id;
+    }
+
+    std::cout << "keyframes_with_place: " << withPlace << "\n";
+    if (places.empty())
+    {
+        return;
+    }
+    std::cout << "places:\n";
+    for (const auto& [id, summary] : places)
+    {
+        // Flag names as stored in the keyframe metadata:
+        std::string flags;
+        if (const auto y = summary.place.to_yaml(); y.has("flags"))
+        {
+            for (const auto& f : y["flags"].asSequence())
+            {
+                const auto* sc   = std::get_if<mrpt::containers::yaml::scalar_t>(&f.d);
+                const auto* name = sc ? std::get_if<std::string>(sc) : nullptr;
+                if (name)
+                {
+                    flags += (flags.empty() ? "" : ", ") + *name;
+                }
+            }
+        }
+        std::cout << "  - id: " << id << "\n";
+        std::cout << "    keyframes: " << summary.keyframes << "\n";
+        std::cout << "    visits: " << summary.visits << "\n";
+        std::cout << "    first_keyframe: " << summary.first << "\n";
+        std::cout << "    last_keyframe: " << summary.last << "\n";
+        std::cout << "    flags: [" << flags << "]\n";
+    }
+}
+}  // namespace
 
 int commandInfo()
 {
@@ -118,6 +199,8 @@ int commandInfo()
         std::cout << "    count: " << obsCount[label] << "\n";
     }
 
+    printPlaces(sm);
+
     return 0;
 }
 
@@ -135,6 +218,9 @@ int printCommandsInfo(bool showErrorMsg)
         R"XXX(Usage:
 
     sm-cli info <filename.simplemap>  Loads and analyze the given map
+
+Besides keyframe and observation stats, it lists the places stored in the
+keyframes (by `sm-cli partition`, or by a live partition while mapping), if any.
 
 )XXX");
 

@@ -21,6 +21,7 @@
 #include <mp2p_icp/pointcloud_sanity_check.h>
 #include <mp2p_icp_filters/FilterBase.h>
 #include <mp2p_icp_filters/Generator.h>
+#include <mp2p_icp_filters/simplemap_partition.h>
 #include <mp2p_icp_filters/sm2mm.h>
 #include <mrpt/core/Clock.h>
 #include <mrpt/obs/CObservationComment.h>
@@ -142,6 +143,7 @@ void mp2p_icp_filters::simplemap_to_metricmap(
          {"robot_yaw", .0},
          {"robot_pitch", .0},
          {"robot_roll", .0}});
+    ps.updateVariables({{"place_id", -1.0}});
     ps.updateVariables(options.customVariables);
     ps.realize();
 
@@ -267,6 +269,9 @@ void mp2p_icp_filters::simplemap_to_metricmap(
              {"robot_yaw", effectiveRobotPose.yaw()},
              {"robot_pitch", effectiveRobotPose.pitch()},
              {"robot_roll", effectiveRobotPose.roll()}});
+        // The place stored with the keyframe, if any:
+        const auto place = KeyframePlace::FromKeyframe(*sf);
+        ps.updateVariables({{"place_id", place ? static_cast<double>(place->id) : -1.0}});
         ps.realize();
 
         // First, search for velocity buffer data: in the keyframe metadata

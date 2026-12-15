@@ -56,6 +56,7 @@
 #include <mp2p_icp_filters/FilterRemovePointCloudField.h>
 #include <mp2p_icp_filters/FilterRenameLayer.h>
 #include <mp2p_icp_filters/FilterSOR.h>
+#include <mp2p_icp_filters/FilterSetPointCloudField.h>
 #include <mp2p_icp_filters/FilterTransformPointCloud.h>
 #include <mp2p_icp_filters/FilterTraversability.h>
 #include <mp2p_icp_filters/FilterVoxelSOR.h>
@@ -105,6 +106,7 @@ MRPT_INITIALIZER(register_mola_lidar_segmentation)
     registerClass(CLASS_ID(mp2p_icp_filters::FilterRangeBiasCorrection));
     registerClass(CLASS_ID(mp2p_icp_filters::FilterRemoveByVoxelOccupancy));
     registerClass(CLASS_ID(mp2p_icp_filters::FilterRemovePointCloudField));
+    registerClass(CLASS_ID(mp2p_icp_filters::FilterSetPointCloudField));
     registerClass(CLASS_ID(mp2p_icp_filters::FilterRenameLayer));
     registerClass(CLASS_ID(mp2p_icp_filters::FilterNormals));
     registerClass(CLASS_ID(mp2p_icp_filters::FilterPointCovariances));

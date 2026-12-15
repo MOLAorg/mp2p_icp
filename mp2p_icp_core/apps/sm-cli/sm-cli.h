@@ -68,15 +68,14 @@ struct cli_flags
     double      arg_min_significance = -1;  // negative: the default of each mode
 
     // partition:
-    double      arg_sample_distance    = 2.0;
-    double      arg_sample_angle_deg   = 30.0;
-    double      arg_overlap_voxel      = 0.5;
-    double      arg_overlap_max_range  = 0;
-    double      arg_overlap_decimation = 0.1;
-    double      arg_max_ncut           = 0.2;
-    double      arg_max_cut_contrast   = 0;
-    size_t      arg_min_submap_nodes   = 5;
-    std::string arg_output_colored_map;
+    double arg_sample_distance    = 2.0;
+    double arg_sample_angle_deg   = 30.0;
+    double arg_overlap_voxel      = 0.5;
+    double arg_overlap_max_range  = 0;
+    double arg_overlap_decimation = 0.1;
+    double arg_max_ncut           = 0.2;
+    double arg_max_cut_contrast   = 0;
+    size_t arg_min_submap_nodes   = 5;
 
     // Option handles, kept to reproduce TCLAP's isSet() semantics exactly
     // (distinguishing "not passed" from "passed with the default value").
@@ -218,9 +217,6 @@ struct cli_flags
         cmd.add_option(
             "--min-submap-nodes", arg_min_submap_nodes,
             "partition: fewest sampled keyframes on each side of a split");
-        cmd.add_option(
-            "--output-colored-map", arg_output_colored_map,
-            "partition: also write a metric map (.mm) whose points have a 'submap' field");
 
         cmd.add_flag("-h,--help", argHelp, "Shows more detailed help for command");
         cmd.add_flag("--version", argVersion, "Shows program version and exits");
