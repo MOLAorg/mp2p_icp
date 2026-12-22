@@ -60,6 +60,17 @@ namespace mp2p_icp
  * covariance is harmless. With S = 0 the residual is the point-to-distribution
  * one of CIO-LIO's covariance-informed cells.
  *
+ * Thin cells: the points of one or two scan lines do not define a surface.
+ * Their direction of least variance is set by the sensor noise, so such a cell
+ * may pass for a plane with an arbitrary normal and constrain the elevation of
+ * the scan with a false precision. With `thin_cell_rings` > 0, a cell fed by
+ * fewer scan lines than that is paired as a Gaussian, whatever its model, with
+ * an extra variance along the elevation direction of the scan point
+ * (`thin_cell_elevation_sigma_deg`): it keeps what it knows about the range
+ * and the azimuth. Cells with an unknown number of scan lines are not affected.
+ * The elevation is measured from the origin and the vertical axis of the local
+ * frame, so this assumes a LiDAR whose spinning axis is close to that axis.
+ *
  * The mode is explicit, not deduced from the layer: a local layer that does
  * not match it is an error.
  *
@@ -123,6 +134,18 @@ class Matcher_VoxelCell : public Matcher
      *  kernel sees this scale too. */
     uint32_t pairs_reference_count = 0;
 
+    /** If >0, cells fed by at least one and fewer than this many scan lines
+     *  (NearestCellCapable::CellRef::rings) are thin cells: see the class
+     *  description. They are scaled by `pairs_reference_count / N` as the
+     *  rest, but not counted in N, which is never less than a quarter of all
+     *  the pairings: with few other cells, the scale stays bounded. */
+    uint32_t thin_cell_rings = 0;
+
+    /** Angular sigma [deg] of a scan line of a thin cell along the elevation
+     *  direction: `(d sigma)^2 / rings` is added to the variance there, with `d`
+     *  the distance of the point to the origin of the local frame. */
+    double thin_cell_elevation_sigma_deg = 10.0;
+
     /** When TBB is enabled, the grain size of the parallel loop. */
     uint32_t parallelization_grain_size = 512;
 
@@ -131,6 +154,7 @@ class Matcher_VoxelCell : public Matcher
      *  - `scan_side`: `points` (default), `point_covs`.
      *  - `weight`, `residual_sigma`, `information_floor`,
      *    `neighbor_fallback`, `max_mahalanobis`, `pairs_reference_count`,
+     *    `thin_cell_rings`, `thin_cell_elevation_sigma_deg`,
      *    `parallelization_grain_size`: see the fields above.
      */
     void initialize(const mrpt::containers::yaml& params) override;
