@@ -83,7 +83,8 @@ class NearestCellCapable
 
         CellModel model = CellModel::Inactive;
 
-        /** Distinct LiDAR scan lines (rings) that fed the cell; 0 if unknown. */
+        /** Number of distinct LiDAR scan lines that fed the cell, as told by
+         *  the ring ids of its points; 0 if unknown. */
         uint8_t rings = 0;
     };
 

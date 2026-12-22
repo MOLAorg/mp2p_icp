@@ -68,6 +68,8 @@ namespace mp2p_icp
  * an extra variance along the elevation direction of the scan point
  * (`thin_cell_elevation_sigma_deg`): it keeps what it knows about the range
  * and the azimuth. Cells with an unknown number of scan lines are not affected.
+ * The elevation is measured from the origin and the vertical axis of the local
+ * frame, so this assumes a LiDAR whose spinning axis is close to that axis.
  *
  * The mode is explicit, not deduced from the layer: a local layer that does
  * not match it is an error.
@@ -134,8 +136,9 @@ class Matcher_VoxelCell : public Matcher
 
     /** If >0, cells fed by at least one and fewer than this many scan lines
      *  (NearestCellCapable::CellRef::rings) are thin cells: see the class
-     *  description. They are not counted in the N of `pairs_reference_count`,
-     *  unless all the pairings are thin, but they are scaled by it. */
+     *  description. They are scaled by `pairs_reference_count / N` as the
+     *  rest, but not counted in N, which is never less than a quarter of all
+     *  the pairings: with few other cells, the scale stays bounded. */
     uint32_t thin_cell_rings = 0;
 
     /** Angular sigma [deg] of a scan line of a thin cell along the elevation

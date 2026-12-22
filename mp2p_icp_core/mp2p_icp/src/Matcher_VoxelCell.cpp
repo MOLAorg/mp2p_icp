@@ -24,6 +24,7 @@
 #include <mrpt/maps/CPointsMap.h>
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -106,6 +107,10 @@ Matcher_VoxelCell::ScanSide parseScanSide(const std::string& s)
     }
     THROW_EXCEPTION_FMT("Matcher_VoxelCell: unknown scan_side '%s'", s.c_str());
 }
+
+/** Pairings with thin cells are left out of the count that scales all the
+ *  pairings, down to this fraction of them. */
+constexpr double MIN_COUNTED_FRACTION = 0.25;
 
 /** The covariance, in the map frame, of the mean of `rings` scan lines, each
  *  with an angular error `sigmaRad` along the elevation direction of the point
@@ -372,8 +377,10 @@ void Matcher_VoxelCell::pair_entities(
     double scale = weight;
     if (pairs_reference_count > 0 && nPaired > 0)
     {
-        const size_t nCounted = nThin < nPaired ? nPaired - nThin : nPaired;
-        scale *= static_cast<double>(pairs_reference_count) / static_cast<double>(nCounted);
+        const double nCounted = std::max(
+            static_cast<double>(nPaired - nThin),
+            MIN_COUNTED_FRACTION * static_cast<double>(nPaired));
+        scale *= static_cast<double>(pairs_reference_count) / nCounted;
     }
     const auto scalef = static_cast<float>(scale);
 

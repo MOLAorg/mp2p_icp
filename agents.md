@@ -110,7 +110,7 @@ Scan sides: `points` (S=0); `point_covs` (per-point `cov_*` fields from
 `FilterPointCovariances`, metric k-NN covariances). `thin_cell_rings` (0: off): cells fed by fewer
 scan lines (`CellRef::rings`, 0 = unknown = never thin) define no normal, so they are paired as
 Gaussians, without information along the scan point's elevation direction, and are left out of
-the pair count. Optional per-call diagnostics:
+the pair count, down to a quarter of the pairings (a bound on the scale). Optional per-call diagnostics:
 `MP2P_ICP_VOXELCELL_FILE`.
 
 ## Filter pipeline
