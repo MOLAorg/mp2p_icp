@@ -97,7 +97,8 @@ GN `prior` information is applied in that tangent of the prior mean. Convert bet
 two only with the helpers in `covariance.h`. Guarded by `test-mp2p_covariance_conventions`.
 `InverseHessian` is analytic (closed-form tangent Jacobians in `src/tangent_jacobians.h`,
 shared with `Censi3D` and the GN solver) and must match `InverseHessianNumeric`, its
-finite-difference reference: `test-mp2p_covariance_analytic`. The GN solver's normal equations
+finite-difference reference: `test-mp2p_covariance_analytic`. Pairings that do not determine the
+pose give a `1e6` diagonal, never an exception. The GN solver's normal equations
 must match the generic `3x12 * jacob_dDexpe_de()` product: `test-mp2p_gn_tangent_jacobians`.
 
 **Cell maps (`Matcher_VoxelCell`):** a global layer implementing `NearestCellCapable`

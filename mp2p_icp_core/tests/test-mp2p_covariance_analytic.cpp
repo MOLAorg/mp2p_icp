@@ -14,7 +14,8 @@
 
 /**
  * @file   test-mp2p_covariance_analytic.cpp
- * @brief  The analytic InverseHessian covariance reproduces the numeric one
+ * @brief  The analytic InverseHessian covariance reproduces the numeric one,
+ *         and pairings that do not determine the pose do not make it throw
  * @author Jose Luis Blanco Claraco
  * @date   Dec 2, 2026
  */
@@ -28,6 +29,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <string>
 
 namespace
@@ -203,6 +205,43 @@ void test_line2line_falls_back_to_numeric()
     std::cout << "[covariance_analytic] line-to-line falls back to numeric: OK\n";
 }
 
+/** Pairings that leave the pose undetermined give a large finite covariance. */
+void test_undetermined_pose()
+{
+    // A single point does not constrain the rotation:
+    mp2p_icp::Pairings onePoint;
+    onePoint.paired_pt2pt.emplace_back().local = {1.0f, 0.0f, 0.0f};
+    onePoint.paired_pt2pt.back().global        = {1.0f, 0.0f, 0.0f};
+
+    // Points on one plane constrain neither the sliding along it nor the yaw:
+    mp2p_icp::Pairings onePlane;
+    for (int i = 0; i < 20; i++)
+    {
+        auto& p              = onePlane.paired_pt2pl.emplace_back();
+        p.pt_local           = {static_cast<float>(i % 5), static_cast<float>(i / 5), 0.01f};
+        p.pl_global.plane    = mrpt::math::TPlane::FromPointAndNormal({0, 0, 0}, {0, 0, 1});
+        p.pl_global.centroid = {0, 0, 0};
+    }
+
+    // Not finite:
+    mp2p_icp::Pairings notFinite          = onePoint;
+    notFinite.paired_pt2pt.back().local.x = std::numeric_limits<float>::quiet_NaN();
+
+    for (const auto& P : {onePoint, onePlane, notFinite})
+    {
+        for (const auto method :
+             {Method::InverseHessian, Method::InverseHessianNumeric, Method::Censi3D})
+        {
+            const M6 cov = covariance_by(P, CPose3D::Identity(), method);
+            ASSERT_(cov.allFinite());
+            ASSERT_GE_(cov.diagonal().maxCoeff(), 1e3);
+        }
+        const M6 cov = covariance_by(P, CPose3D::Identity(), Method::InverseHessian);
+        ASSERT_(cov.isApprox(1e6 * M6::Identity()));
+    }
+    std::cout << "[covariance_analytic] undetermined pose: OK\n";
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
@@ -213,6 +252,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 
         test_analytic_matches_numeric();
         test_line2line_falls_back_to_numeric();
+        test_undetermined_pose();
     }
     catch (const std::exception& e)
     {
