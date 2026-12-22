@@ -26,6 +26,7 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <optional>
 
 #include "tangent_jacobians.h"
 
@@ -39,6 +40,33 @@ using internal::jacobian_pl2pl;
 using internal::jacobian_point;
 using internal::jacobian_pt2ln;
 using internal::jacobian_pt2pl;
+
+/** The covariance of a pose that the pairings do not determine. */
+mrpt::math::CMatrixDouble66 covariance_undetermined()
+{
+    mrpt::math::CMatrixDouble66 cov;
+    cov.setDiagonal(1e6);
+    return cov;
+}
+
+/** Inverse of a Gauss-Newton Hessian, or nothing if it is not finite and
+ *  positive definite: too few pairings, or a direction they do not constrain. */
+std::optional<mrpt::math::CMatrixDouble66> inverse_of_hessian(
+    const mrpt::math::CMatrixDouble66& hessian)
+{
+    if (!hessian.asEigen().allFinite())
+    {
+        return std::nullopt;
+    }
+    const Eigen::LLT<M6> llt(hessian.asEigen());
+    if (llt.info() != Eigen::Success)
+    {
+        return std::nullopt;
+    }
+    mrpt::math::CMatrixDouble66 inv;
+    inv.asEigen() = llt.solve(M6::Identity());
+    return inv;
+}
 
 /** Apply the per-axis floor (in std-dev) to the diagonal of `cov`. */
 void apply_floor(mrpt::math::CMatrixDouble66& cov, const CovarianceParameters& p)
@@ -185,14 +213,18 @@ mrpt::math::CMatrixDouble66 covariance_inverse_hessian_numeric(
 
     const mrpt::math::CMatrixDouble66 hessian(jacob.asEigen().transpose() * jacob.asEigen());
 
-    mrpt::math::CMatrixDouble66 cov = hessian.inverse_LLt();
+    auto cov = inverse_of_hessian(hessian);
+    if (!cov)
+    {
+        return covariance_undetermined();
+    }
 
     mrpt::math::CVectorDouble errAtOpt;
     errorLambda(xInitial, lmbParams, errAtOpt);
     scale_by_residual_variance(
-        cov, errAtOpt.asEigen().squaredNorm(), static_cast<size_t>(errAtOpt.size()));
+        *cov, errAtOpt.asEigen().squaredNorm(), static_cast<size_t>(errAtOpt.size()));
 
-    return cov;
+    return *cov;
 }
 
 /** Jacobian of the right tangent perturbation eps of `pose` with respect to
@@ -273,13 +305,17 @@ mrpt::math::CMatrixDouble66 covariance_inverse_hessian(
     mrpt::math::CMatrixDouble66 hessian;
     hessian.asEigen() = D.transpose() * H * D;
 
-    mrpt::math::CMatrixDouble66 cov = hessian.inverse_LLt();
+    auto cov = inverse_of_hessian(hessian);
+    if (!cov)
+    {
+        return covariance_undetermined();
+    }
 
     const size_t m = 3 * (in.paired_pt2pt.size() + in.paired_pt2ln.size() + in.paired_pt2pl.size() +
                           in.paired_pl2pl.size() + in.paired_cov2cov.size());
-    scale_by_residual_variance(cov, chi2, m);
+    scale_by_residual_variance(*cov, chi2, m);
 
-    return cov;
+    return *cov;
 }
 
 /** Censi-style sandwich H^{-1} M H^{-1}, computed analytically using the
@@ -344,9 +380,7 @@ mrpt::math::CMatrixDouble66 covariance_censi3d(
     const auto      d = Hldlt.vectorD();
     if ((d.array().abs() < 1e-12).any() || !d.allFinite())  // safety numerical check
     {
-        mrpt::math::CMatrixDouble66 covFallback;
-        covFallback.setDiagonal(1e6);
-        return covFallback;
+        return covariance_undetermined();
     }
     const M6 Hinv_M    = Hldlt.solve(M);
     const M6 cov_eigen = Hldlt.solve(Hinv_M.transpose()).transpose();
@@ -366,8 +400,7 @@ mrpt::math::CMatrixDouble66 mp2p_icp::covariance(
 {
     if (in.empty())
     {
-        mrpt::math::CMatrixDouble66 cov;
-        cov.setDiagonal(1e6);
+        auto cov = covariance_undetermined();
         apply_floor(cov, param);
         return cov;
     }

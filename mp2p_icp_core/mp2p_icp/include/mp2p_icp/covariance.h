@@ -103,6 +103,10 @@ struct CovarianceParameters
  * translation in the frame `finalAlignSolution` is expressed in (the "global"
  * one), as stored in Results::optimal_tf.
  *
+ * If the pairings do not determine the pose (none at all, or a Hessian that is
+ * not finite and positive definite), it does not throw: it returns a diagonal
+ * matrix with a variance of 1e6 on every axis.
+ *
  * \ingroup mp2p_icp_grp
  */
 mrpt::math::CMatrixDouble66 covariance(
