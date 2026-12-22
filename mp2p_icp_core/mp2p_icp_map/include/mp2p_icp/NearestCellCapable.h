@@ -23,6 +23,9 @@
 
 #include <cstdint>
 
+/** Feature-test macro: NearestCellCapable::CellRef has the field `rings`. */
+#define MP2P_ICP_HAS_CELL_RINGS 1
+
 namespace mp2p_icp
 {
 /** \addtogroup  mp2p_icp_map_grp
@@ -79,6 +82,9 @@ class NearestCellCapable
         float thickness2 = 0;
 
         CellModel model = CellModel::Inactive;
+
+        /** Distinct LiDAR scan lines (rings) that fed the cell; 0 if unknown. */
+        uint8_t rings = 0;
     };
 
     /** Result of nn_search_cell(). */

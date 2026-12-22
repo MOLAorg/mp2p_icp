@@ -326,6 +326,95 @@ void test_weights_and_gates()
     std::cout << "test_weights_and_gates: OK\n";
 }
 
+// Cells fed by few scan lines: the pairing by their full covariance, without
+// the elevation direction, and the pair count, against closed forms.
+void test_thin_cells()
+{
+    // Three cells with a vertical normal, seen along x at 60 m, fed by one
+    // scan line, by five, and by an unknown number of them:
+    const float                  cov6[6] = {4e-4f, 0, 0, 2e-2f, 0, 1e-5f};
+    const std::array<uint8_t, 3> rings   = {1, 5, 0};
+
+    auto map  = std::make_shared<TestCellMap>();
+    auto scan = mrpt::maps::CSimplePointsMap::Create();
+    for (size_t i = 0; i < rings.size(); i++)
+    {
+        const mrpt::math::TPoint3Df pt(60.25f, 0.25f + 0.5f * static_cast<float>(i), 0.25f);
+        map->addPlane(pt, {0, 0, 1}, 1e-5f);
+        auto& cell = map->cells.at(TestCellMap::keyOf(pt));
+        std::copy(std::begin(cov6), std::end(cov6), std::begin(cell.cov));
+        cell.rings = rings.at(i);
+        scan->insertPointFast(pt.x, pt.y, pt.z);
+    }
+
+    const double s2   = SIGMA * SIGMA;
+    const double full = 1.0 / (1e-5 + s2) + DELTA;
+
+    // The expected information of the thin cell for an elevation sigma [deg]:
+    const auto thinInformation = [&](double sigmaDeg)
+    {
+        const Eigen::Vector3d p(60.25, 0.25, 0.25);
+        const Eigen::Vector3d ray = p.normalized();
+        const Eigen::Vector3d u   = (Eigen::Vector3d::UnitZ() - ray.z() * ray).normalized();
+        const double          var = mrpt::square(p.norm() * mrpt::DEG2RAD(sigmaDeg));
+
+        Eigen::Matrix3d C = Eigen::Vector3d(4e-4, 2e-2, 1e-5).asDiagonal();
+        C += s2 * Eigen::Matrix3d::Identity() + var * u * u.transpose();
+        return Eigen::Matrix3d(C.inverse() + DELTA * Eigen::Matrix3d::Identity());
+    };
+    const auto informationOf = [](const mp2p_icp::Pairings& p, size_t i)
+    { return Eigen::Matrix3d(p.paired_cov2cov.at(i).cov_inv.asEigen().cast<double>()); };
+
+    // Off by default: all of them are planes.
+    {
+        const auto o = runMatcher(makeMatcher(), map, scan);
+        ASSERT_EQUAL_(o.paired_cov2cov.size(), 3U);
+        for (size_t i = 0; i < 3; i++)
+        {
+            ASSERT_NEAR_(informationOf(o, i)(2, 2), full, 1e-3 * full);
+            ASSERT_LT_(informationOf(o, i)(0, 0), 1.0);
+        }
+    }
+    // Only the first one is thin, for the default and for a given sigma:
+    const std::string on = "thin_cell_rings: 3\n";
+    for (const double sigmaDeg : {10.0, 0.1})
+    {
+        const auto o = runMatcher(
+            makeMatcher(on + "thin_cell_elevation_sigma_deg: " + std::to_string(sigmaDeg) + "\n"),
+            map, scan);
+        ASSERT_EQUAL_(o.paired_cov2cov.size(), 3U);
+        ASSERT_LT_(maxRelDiff(informationOf(o, 0), thinInformation(sigmaDeg)), 1e-3);
+        ASSERT_GT_(informationOf(o, 0)(0, 0), 1000.0);  // the range is kept
+        for (size_t i = 1; i < 3; i++)
+        {
+            ASSERT_NEAR_(informationOf(o, i)(2, 2), full, 1e-3 * full);
+            ASSERT_LT_(informationOf(o, i)(0, 0), 1.0);
+        }
+    }
+    {
+        const auto o = runMatcher(makeMatcher(on), map, scan);
+        ASSERT_LT_(maxRelDiff(informationOf(o, 0), thinInformation(10.0)), 1e-3);
+        ASSERT_LT_(informationOf(o, 0)(2, 2), 0.1);  // the elevation is not
+    }
+    // The thin cell is not counted, but it is scaled: 10 over 2 pairings.
+    {
+        const auto o = runMatcher(makeMatcher(on + "pairs_reference_count: 10\n"), map, scan);
+        ASSERT_LT_(
+            maxRelDiff(informationOf(o, 0), Eigen::Matrix3d(5 * thinInformation(10.0))), 1e-3);
+        ASSERT_NEAR_(informationOf(o, 1)(2, 2), 5 * full, 5e-3 * full);
+    }
+    // With thin cells only, they are the count: 10 over 1 pairing.
+    {
+        auto alone = mrpt::maps::CSimplePointsMap::Create();
+        alone->insertPointFast(60.25f, 0.25f, 0.25f);
+        const auto o = runMatcher(makeMatcher(on + "pairs_reference_count: 10\n"), map, alone);
+        ASSERT_EQUAL_(o.paired_cov2cov.size(), 1U);
+        ASSERT_LT_(
+            maxRelDiff(informationOf(o, 0), Eigen::Matrix3d(10 * thinInformation(10.0))), 1e-3);
+    }
+    std::cout << "test_thin_cells: OK\n";
+}
+
 // Entities on cells that exist but are not active are left out of the paired
 // ratio; entities outside the map count as failures.
 void test_paired_ratio_ignores_immature_cells()
@@ -503,6 +592,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         test_points_residuals();
         test_neighbor_fallback();
         test_weights_and_gates();
+        test_thin_cells();
         test_wrong_layers_throw();
         test_paired_ratio_ignores_immature_cells();
         test_point_covs_scan_side();
