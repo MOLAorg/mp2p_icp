@@ -24,6 +24,7 @@
 #include <mrpt/maps/CPointsMap.h>
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -106,6 +107,37 @@ Matcher_VoxelCell::ScanSide parseScanSide(const std::string& s)
     }
     THROW_EXCEPTION_FMT("Matcher_VoxelCell: unknown scan_side '%s'", s.c_str());
 }
+
+/** Pairings with thin cells are left out of the count that scales all the
+ *  pairings, down to this fraction of them. */
+constexpr double MIN_COUNTED_FRACTION = 0.25;
+
+/** The covariance, in the map frame, of the mean of `rings` scan lines, each
+ *  with an angular error `sigmaRad` along the elevation direction of the point
+ *  `local`: normal to its ray, in the plane that holds the vertical axis of the
+ *  local frame. Zero for (nearly) vertical rays, which have no elevation
+ *  direction. */
+Eigen::Matrix3d elevationCovariance(
+    const mrpt::math::TPoint3Df& local, const Eigen::Matrix3d& R, double sigmaRad, uint8_t rings)
+{
+    const double d = local.norm();
+    if (!(d > 0))
+    {
+        return Eigen::Matrix3d::Zero();
+    }
+    const Eigen::Vector3d ray(local.x / d, local.y / d, local.z / d);
+    const Eigen::Vector3d elevation = Eigen::Vector3d::UnitZ() - ray.z() * ray;
+    const double          norm      = elevation.norm();
+
+    constexpr double MIN_NORM = 1e-3;
+    if (norm < MIN_NORM)
+    {
+        return Eigen::Matrix3d::Zero();
+    }
+    const Eigen::Vector3d u   = R * (elevation / norm);
+    const double          var = mrpt::square(d * sigmaRad) / static_cast<double>(rings);
+    return var * u * u.transpose();
+}
 }  // namespace
 
 mrpt::math::CMatrixDouble33 Matcher_VoxelCell::pair_information(
@@ -147,10 +179,13 @@ void Matcher_VoxelCell::initialize(const mrpt::containers::yaml& params)
     MCP_LOAD_OPT(params, neighbor_fallback);
     MCP_LOAD_OPT(params, max_mahalanobis);
     MCP_LOAD_OPT(params, pairs_reference_count);
+    MCP_LOAD_OPT(params, thin_cell_rings);
+    MCP_LOAD_OPT(params, thin_cell_elevation_sigma_deg);
     MCP_LOAD_OPT(params, parallelization_grain_size);
 
     ASSERT_GT_(residual_sigma, 0);
     ASSERT_GE_(information_floor, 0);
+    ASSERT_GE_(thin_cell_elevation_sigma_deg, 0);
     ASSERT_GT_(parallelization_grain_size, 0U);
 
     ASSERTMSG_(params.has("layerMatches"), "Matcher_VoxelCell: 'layerMatches' is required");
@@ -230,12 +265,14 @@ void Matcher_VoxelCell::pair_entities(
     const Eigen::Matrix3d R          = localPose.getRotationMatrix().asEigen();
     const double          maxMahal2  = max_mahalanobis * max_mahalanobis;
     const bool            checkMahal = max_mahalanobis > 0;
+    const double          elevSigma  = mrpt::DEG2RAD(thin_cell_elevation_sigma_deg);
 
     // One slot per entity, filled in parallel and compacted in order, so the
     // output does not depend on the number of threads:
     std::vector<point_with_cov_pair_t> slots(N);
     std::vector<uint8_t>               valid(N, 0);
     std::vector<uint8_t>               immature(N, 0);
+    std::vector<uint8_t>               thin(N, 0);
 
     // Diagnostics only: 0 none, 1 own cell, 2 neighbor, 3 outside, 4 gated.
     std::vector<uint8_t> dbgKind(dbg ? N : 0, 0);
@@ -263,6 +300,16 @@ void Matcher_VoxelCell::pair_entities(
         if (e.hasCov)
         {
             S = mrpt::math::CMatrixDouble33(R * symFromUpper(e.cov) * R.transpose());
+        }
+
+        NearestCellCapable::CellRef thinCell;
+        if (cell->rings > 0 && cell->rings < thin_cell_rings)
+        {
+            thin[i]        = 1;
+            thinCell       = *cell;
+            thinCell.model = CellModel::Gaussian;
+            cell           = &thinCell;
+            S.asEigen() += elevationCovariance(e.local, R, elevSigma, thinCell.rings);
         }
 
         const auto info = pair_information(*cell, S, residual_sigma, information_floor);
@@ -319,16 +366,21 @@ void Matcher_VoxelCell::pair_entities(
 
     size_t nPaired   = 0;
     size_t nImmature = 0;
+    size_t nThin     = 0;
     for (size_t i = 0; i < N; i++)
     {
         nPaired += valid[i];
         nImmature += immature[i];
+        nThin += (valid[i] && thin[i]) ? 1 : 0;
     }
 
     double scale = weight;
     if (pairs_reference_count > 0 && nPaired > 0)
     {
-        scale *= static_cast<double>(pairs_reference_count) / static_cast<double>(nPaired);
+        const double nCounted = std::max(
+            static_cast<double>(nPaired - nThin),
+            MIN_COUNTED_FRACTION * static_cast<double>(nPaired));
+        scale *= static_cast<double>(pairs_reference_count) / nCounted;
     }
     const auto scalef = static_cast<float>(scale);
 
