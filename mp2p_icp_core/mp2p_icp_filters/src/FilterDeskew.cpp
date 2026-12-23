@@ -31,9 +31,14 @@
 #include <mp2p_icp_filters/GetOrCreatePointLayer.h>
 #include <mrpt/containers/yaml.h>
 #include <mrpt/core/Clock.h>
+#include <mrpt/core/bits_math.h>
 #include <mrpt/core/exceptions.h>
 #include <mrpt/poses/Lie/SO.h>
 #include <mrpt/version.h>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
 
 #if defined(MP2P_HAS_TBB)
 #include <tbb/parallel_for.h>
@@ -60,6 +65,7 @@ void FilterDeskew::initialize_filter(const mrpt::containers::yaml& c)
     MCP_LOAD_OPT(c, points_already_global);
     MCP_LOAD_OPT(c, ignore_accelerometer);
     MCP_LOAD_OPT(c, use_twist_with_imu_methods);
+    MCP_LOAD_OPT(c, time_span_layer);
 
     auto handleVectorParam = [&](const std::string& key, auto& vec, const std::size_t dim)
     {
@@ -381,6 +387,38 @@ void correctPointsLoop(const CorrectPointsArguments& args)
 #endif
 }
 
+/** Time between the first and last points of a layer [s], or 0 if it does not exist or has no
+ * per-point times. Times that are not finite are ignored. */
+double layerTimeSpan(const mp2p_icp::metric_map_t& m, const std::string& layerName)
+{
+    const auto it = m.layers.find(layerName);
+    if (it == m.layers.end())
+    {
+        return 0;
+    }
+    const auto* pts = mp2p_icp::MapToPointsMap(*it->second);
+    if (pts == nullptr)
+    {
+        return 0;
+    }
+    const auto* ts = pts->getPointsBufferRef_float_field("t");
+    if (ts == nullptr)
+    {
+        return 0;
+    }
+    float tMin = std::numeric_limits<float>::max();
+    float tMax = std::numeric_limits<float>::lowest();
+    for (const float t : *ts)
+    {
+        if (std::isfinite(t))
+        {
+            mrpt::keep_min(tMin, t);
+            mrpt::keep_max(tMax, t);
+        }
+    }
+    return tMax > tMin ? tMax - tMin : 0;
+}
+
 }  // namespace
 
 void FilterDeskew::filter(mp2p_icp::metric_map_t& inOut) const
@@ -451,6 +489,24 @@ void FilterDeskew::filter(mp2p_icp::metric_map_t& inOut) const
 
     const auto* Ts = inPc->getPointsBufferRef_float_field("t");
 
+    // The IMU methods may take the time span of the sweep from another layer:
+    const bool needsTrajectory = (method == MotionCompensationMethod::IMU) ||
+                                 (method == MotionCompensationMethod::IMUh) ||
+                                 (method == MotionCompensationMethod::IMUt);
+
+    double sweepTimeSpan = 0;
+    if (needsTrajectory && !time_span_layer.empty())
+    {
+        sweepTimeSpan = layerTimeSpan(inOut, time_span_layer);
+        if (inOut.layers.count(time_span_layer) == 0)
+        {
+            MRPT_LOG_THROTTLE_WARN_STREAM(
+                5.0, "Layer '" << time_span_layer
+                               << "' (time_span_layer) not found: using the time span of '"
+                               << input_pointcloud_layer << "'.");
+        }
+    }
+
     // A "t" field with all points sharing the exact same value (e.g. an
     // idealized "flash" LiDAR simulator that captures the whole cloud at a
     // single instant, such as MVSIM's Lidar3D) carries zero span: there is
@@ -461,7 +517,8 @@ void FilterDeskew::filter(mp2p_icp::metric_map_t& inOut) const
     // per-point times to reconstruct a sub-scan trajectory, and a zero-width
     // window is fragile to float/double rounding in the reference-time
     // comparison, causing deskew to spuriously "fail" every single scan).
-    const bool hasZeroTimeSpan = Ts && !Ts->empty() &&
+    // This is not so if they are what a filter left of a longer sweep.
+    const bool hasZeroTimeSpan = sweepTimeSpan == 0 && Ts && !Ts->empty() &&
                                  (*std::max_element(Ts->cbegin(), Ts->cend()) ==
                                   *std::min_element(Ts->cbegin(), Ts->cend()));
 
@@ -515,6 +572,9 @@ void FilterDeskew::filter(mp2p_icp::metric_map_t& inOut) const
 
     const mrpt::math::TTwist3D* constant_twist = nullptr;
 
+    // For the warning below:
+    std::string windowContents = "no IMU support";
+
     // Set if trajectory reconstruction threw: used below to avoid emitting a
     // second, misleading "empty buffer" warning for the same failure.
     bool trajectory_reconstruction_failed = false;
@@ -533,13 +593,19 @@ void FilterDeskew::filter(mp2p_icp::metric_map_t& inOut) const
             ASSERT_(it_min != Ts->cend());
             ASSERT_(it_max != Ts->cend());
 
-            const double scan_time_span = *it_max - *it_min;
+            const double scan_time_span =
+                std::max<double>(static_cast<double>(*it_max - *it_min), sweepTimeSpan);
 
             // Recall, the reference time should have been set already by the Generator and/or
             // FilterAdjustTimestamps:
             // Note: "non-const" just for the "ignore_accelerometer" filter below.
             auto sample_history =
                 ps->localVelocityBuffer.collect_samples_around_reference_time(2 * scan_time_span);
+
+            windowContents = mrpt::format(
+                "+-%.3f s: %zu attitudes, %zu linear velocities, %zu angular velocities",
+                2 * scan_time_span, sample_history.by_type.q.size(),
+                sample_history.by_type.v_b.size(), sample_history.by_type.w_b.size());
 
             const bool use_higher_order = (method == MotionCompensationMethod::IMUh);
 
@@ -663,12 +729,10 @@ void FilterDeskew::filter(mp2p_icp::metric_map_t& inOut) const
     // gap), skip deskew for this scan rather than throwing. Points are copied
     // through uncorrected, with a throttled WARN trace so users can see it
     // happening without flooding the log.
-    const bool needsTrajectory = (method == MotionCompensationMethod::IMU) ||
-                                 (method == MotionCompensationMethod::IMUh) ||
-                                 (method == MotionCompensationMethod::IMUt);
-
     if (needsTrajectory && reconstructed_trajectory.empty())
     {
+        clouds_without_deskew_++;
+
         // Skip this warning if reconstruction threw: the catch above already
         // logged the actual cause, and blaming an empty buffer here would be
         // misleading.
@@ -680,9 +744,11 @@ void FilterDeskew::filter(mp2p_icp::metric_map_t& inOut) const
             {
                 last_warning_t = tNow;
                 MRPT_LOG_WARN_STREAM(
-                    "Local velocity buffer is empty (likely a transient sensor "
-                    "data gap); skipping deskew for this scan. Points will be "
-                    "passed through uncorrected.");
+                    "The de-skew window does not hold the samples needed to reconstruct the "
+                    "motion ("
+                    << windowContents
+                    << "); skipping deskew for this scan. Points will be passed through "
+                       "uncorrected.");
             }
         }
 

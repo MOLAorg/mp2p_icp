@@ -28,6 +28,8 @@
 #include <mrpt/math/TTwist3D.h>
 #include <mrpt/typemeta/TEnumType.h>
 
+#include <cstdint>
+
 namespace mp2p_icp_filters
 {
 /** Enum to select the pointcloud motion compensation method in FilterDeskew.
@@ -92,6 +94,8 @@ class FilterDeskew : public mp2p_icp_filters::FilterBase
      *   twist: [vx,vy,vz,wx,wy,wz]
      *   # IMU methods: false to use the buffer's velocity sample at its own stamp
      *   # use_twist_with_imu_methods: true
+     *   # IMU methods: layer that gives the time span of the sweep (default: the input layer)
+     *   # time_span_layer: 'raw'
      * \endcode
      *
      */
@@ -176,14 +180,39 @@ class FilterDeskew : public mp2p_icp_filters::FilterBase
      * is then carried to the scan with the IMU, instead of being applied as if it
      * were current. With `ignore_accelerometer`, that velocity is only rotated
      * with the gyroscope, not changed. The sample window spans twice the scan
-     * time span around t=0: if it holds no velocity sample, a defined `twist` is
-     * used at t=0 as with `true` (with a throttled warning).
+     * time span (see `time_span_layer`) around t=0: if it holds no velocity sample, a defined
+     * `twist` is used at t=0 as with `true` (with a throttled warning).
      *
      * Carrying the velocity sample into the frame of t=0 requires
      * mola_imu_preintegration newer than 3.0.1.
      */
     bool use_twist_with_imu_methods = true;
+
+    /** IMU-based methods: the layer whose per-point times give the time span of the sweep, which
+     * sets the window of samples taken from the LocalVelocityBuffer. If empty (default), those of
+     * the input layer.
+     *
+     * Set it to the unfiltered cloud (e.g. "raw") if the input layer was already filtered, for
+     * instance by range: the points left may cover a small part of the sweep, and a window sized
+     * after them may hold neither the attitude nor the velocity sample that the integration starts
+     * from, so the scan would not be de-skewed at all.
+     */
+    std::string time_span_layer;
+
+    /** Number of clouds that an IMU-based method has passed through without any de-skew because the
+     * motion could not be reconstructed: the window did not hold the samples needed, or the
+     * integration failed. Clouds without per-point times, or with one single time for the whole
+     * sweep, are not counted. The warning for that is throttled, so it cannot be counted from the
+     * log. */
+    [[nodiscard]] uint64_t clouds_without_deskew() const { return clouds_without_deskew_; }
+
+   private:
+    /** Not atomic: an instance must not filter from several threads at once. */
+    mutable uint64_t clouds_without_deskew_ = 0;
 };
+
+/// Defined in versions that have FilterDeskew::clouds_without_deskew()
+#define MP2P_ICP_HAS_DESKEW_SKIP_COUNT 1
 
 /** @} */
 

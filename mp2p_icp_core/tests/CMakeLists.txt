@@ -45,6 +45,7 @@ endfunction()
 if (mola_imu_preintegration_FOUND)
 mp2p_add_test(mp2p_deskew EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_deskew_empty_buffer EXTRA_LIBS mp2p_icp_filters)
+mp2p_add_test(mp2p_deskew_partial_sweep EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_deskew_twist_vs_buffer EXTRA_LIBS mp2p_icp_filters)
 endif()
 
