@@ -766,12 +766,19 @@ Filter: `FilterDeskew`
   If `false`, the IMU methods use `twist` only as a fallback, and take the velocity sample of the
   `LocalVelocityBuffer` at its own stamp, integrating the IMU from there (e.g. a state estimator's velocity at the
   previous scan, carried to this one with the IMU). If no velocity sample falls within the sample
-  window (twice the scan time span around t=0), a defined `twist` is used at t=0 as with `true`.
+  window (twice the scan time span around t=0, see `time_span_layer`), a defined `twist` is used at t=0 as with `true`.
   Requires `mola_imu_preintegration` newer than 3.0.1 to rotate that sample into the frame of t=0.
 
 * **ignore\_accelerometer** (``bool``, default: `false`):
   If `true`, the IMU methods integrate only the gyroscope: the velocity at t=0 (or that of the
   buffer's sample) is held constant over the scan.
+
+* **time\_span\_layer** (:cpp:type:`std::string`, default: empty, the input layer):
+  With the IMU methods, the layer whose per-point times give the time span of the sweep, which sets the sample
+  window. Set it to the unfiltered cloud (e.g. `raw`) if the input layer was filtered before, for instance by range:
+  the points left may cover only a small part of the sweep, and a window sized after them may miss the samples that the
+  integration starts from. Such a cloud would be passed through without de-skew (with a throttled warning, and counted in
+  `clouds_without_deskew()`), or de-skewed with the `twist` at t=0 instead of the buffer's velocity.
 
 * **points\_already\_global** (``bool``, default: `false`):
   If `true`, the input points are already expressed in global coordinates (e.g. in sm2mm pipelines).
