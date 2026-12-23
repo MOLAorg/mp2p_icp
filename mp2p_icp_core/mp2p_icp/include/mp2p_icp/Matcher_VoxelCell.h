@@ -146,6 +146,10 @@ class Matcher_VoxelCell : public Matcher
      *  the distance of the point to the origin of the local frame. */
     double thin_cell_elevation_sigma_deg = 10.0;
 
+    /** Extra scale of the pairings with Gaussian cells (thin cells included),
+     *  relative to those with plane cells. */
+    double gaussian_weight = 1.0;
+
     /** When TBB is enabled, the grain size of the parallel loop. */
     uint32_t parallelization_grain_size = 512;
 
@@ -154,7 +158,7 @@ class Matcher_VoxelCell : public Matcher
      *  - `scan_side`: `points` (default), `point_covs`.
      *  - `weight`, `residual_sigma`, `information_floor`,
      *    `neighbor_fallback`, `max_mahalanobis`, `pairs_reference_count`,
-     *    `thin_cell_rings`, `thin_cell_elevation_sigma_deg`,
+     *    `thin_cell_rings`, `thin_cell_elevation_sigma_deg`, `gaussian_weight`,
      *    `parallelization_grain_size`: see the fields above.
      */
     void initialize(const mrpt::containers::yaml& params) override;
