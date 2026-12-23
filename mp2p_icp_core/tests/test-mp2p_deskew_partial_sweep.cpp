@@ -53,6 +53,7 @@ mrpt::maps::CGenericPointsMap::Ptr make_scan(double t_first, double t_last)
 struct Result
 {
     std::optional<double> error;  //!< largest distance [m] of a point to its exact position
+    double                moved   = 0;  //!< largest displacement [m] of a point by the filter
     uint64_t              skipped = 0;  //!< FilterDeskew::clouds_without_deskew()
 };
 
@@ -112,15 +113,20 @@ Result run_deskew(
             return r;  // no error value: a failure for all the checks
         }
         e = std::max(e, d);
+
+        const mrpt::math::TPoint3Df input(static_cast<float>(RANGE), 0.0f, 0.0f);
+        r.moved = std::max<double>(r.moved, (p - input).norm());
     }
     r.error = e;
     return r;
 }
 
+/** Either de-skewed, or passed through unchanged and counted. */
 int check(const std::string& what, const Result& r, bool deskewed)
 {
     const bool ok =
-        r.error.has_value() && (deskewed ? (*r.error < 0.01 && r.skipped == 0) : *r.error > 1.0);
+        r.error.has_value() && (deskewed ? (*r.error < 0.01 && r.skipped == 0)
+                                         : (*r.error > 1.0 && r.moved == 0 && r.skipped == 1));
     std::cout << (ok ? "[ok]   " : "[FAIL] ") << what << ": error " << r.error.value_or(-1)
               << " m, clouds without de-skew: " << r.skipped << "\n";
     return ok ? 0 : 1;
@@ -142,16 +148,12 @@ int main()
         failures += check("5 % left, raw", run_deskew(method, "raw", 0.8 * H, 0.9 * H), true);
         failures += check("one time left, raw", run_deskew(method, "raw", 0.9 * H, 0.9 * H), true);
 
-        // A window sized after them misses the attitude sample, and the cloud is counted:
-        const auto left = run_deskew(method, "", 0.8 * H, 0.9 * H);
-        failures += check("5 % left, default", left, false);
-        const auto missing = run_deskew(method, "no_such_layer", 0.8 * H, 0.9 * H);
-        failures += check("5 % left, missing layer", missing, false);
-        if (left.skipped != 1 || missing.skipped != 1)
-        {
-            std::cerr << "[FAIL] the clouds without de-skew were not counted\n";
-            failures++;
-        }
+        // A window sized after them misses the attitude sample: the cloud is passed through as it
+        // was, and counted.
+        failures += check("5 % left, default", run_deskew(method, "", 0.8 * H, 0.9 * H), false);
+        failures += check(
+            "5 % left, missing layer", run_deskew(method, "no_such_layer", 0.8 * H, 0.9 * H),
+            false);
 
         // With the whole sweep, the option makes no difference:
         for (const char* layer : {"", "raw", "no_such_layer"})
