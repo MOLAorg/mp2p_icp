@@ -153,6 +153,13 @@ class Matcher_VoxelCell : public Matcher
      *  the distance of the point to the origin of the local frame. */
     double thin_cell_elevation_sigma_deg = 10.0;
 
+    /** If >0, angular error [deg] of the scan points, about the origin of the
+     *  local frame: `(d sigma)^2` is added to the variance in the directions
+     *  normal to the ray, with `d` the distance of the point. It stands for the
+     *  errors of the orientation while the scan was taken: far from the sensor
+     *  they are much larger than the thickness of the cells. */
+    double angular_sigma_deg = 0;
+
     /** Extra scale of the pairings with Gaussian cells (thin cells included),
      *  relative to those with plane cells. */
     double gaussian_weight = 1.0;
@@ -173,7 +180,7 @@ class Matcher_VoxelCell : public Matcher
      *  - `weight`, `residual_sigma`, `information_floor`,
      *    `neighbor_fallback`, `max_mahalanobis`, `max_median_mahalanobis`,
      *    `pairs_reference_count`, `thin_cell_rings`,
-     *    `thin_cell_elevation_sigma_deg`, `gaussian_weight`,
+     *    `thin_cell_elevation_sigma_deg`, `angular_sigma_deg`, `gaussian_weight`,
      *    `count_in_paired_ratio`, `parallelization_grain_size`: see the
      *    fields above.
      */

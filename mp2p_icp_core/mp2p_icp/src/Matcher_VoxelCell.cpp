@@ -182,6 +182,7 @@ void Matcher_VoxelCell::initialize(const mrpt::containers::yaml& params)
     MCP_LOAD_OPT(params, pairs_reference_count);
     MCP_LOAD_OPT(params, thin_cell_rings);
     MCP_LOAD_OPT(params, thin_cell_elevation_sigma_deg);
+    MCP_LOAD_OPT(params, angular_sigma_deg);
     MCP_LOAD_OPT(params, gaussian_weight);
     MCP_LOAD_OPT(params, count_in_paired_ratio);
     MCP_LOAD_OPT(params, parallelization_grain_size);
@@ -189,6 +190,7 @@ void Matcher_VoxelCell::initialize(const mrpt::containers::yaml& params)
     ASSERT_GT_(residual_sigma, 0);
     ASSERT_GE_(information_floor, 0);
     ASSERT_GE_(thin_cell_elevation_sigma_deg, 0);
+    ASSERT_GE_(angular_sigma_deg, 0);
     ASSERT_GE_(gaussian_weight, 0);
     ASSERT_GT_(parallelization_grain_size, 0U);
 
@@ -271,6 +273,7 @@ void Matcher_VoxelCell::pair_entities(
     const bool            checkMahal = max_mahalanobis > 0;
     const bool            needMahal  = checkMahal || max_median_mahalanobis > 0 || dbg;
     const double          elevSigma  = mrpt::DEG2RAD(thin_cell_elevation_sigma_deg);
+    const double          angularVar = mrpt::square(mrpt::DEG2RAD(angular_sigma_deg));
 
     // One slot per entity, filled in parallel and compacted in order, so the
     // output does not depend on the number of threads:
@@ -305,6 +308,12 @@ void Matcher_VoxelCell::pair_entities(
         if (e.hasCov)
         {
             S = mrpt::math::CMatrixDouble33(R * symFromUpper(e.cov) * R.transpose());
+        }
+        if (angularVar > 0)
+        {
+            const Eigen::Vector3d v = R * Eigen::Vector3d(e.local.x, e.local.y, e.local.z);
+            S.asEigen() +=
+                angularVar * (v.squaredNorm() * Eigen::Matrix3d::Identity() - v * v.transpose());
         }
 
         NearestCellCapable::CellRef thinCell;

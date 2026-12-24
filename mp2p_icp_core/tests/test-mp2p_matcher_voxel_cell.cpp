@@ -466,6 +466,29 @@ void test_median_mahalanobis()
     std::cout << "test_median_mahalanobis: OK\n";
 }
 
+// `angular_sigma_deg`: a variance that grows with the distance, only across the ray.
+void test_angular_sigma()
+{
+    constexpr double RANGE = 100.25;
+    auto             map   = std::make_shared<TestCellMap>();
+    map->addPlane({RANGE, 0.25f, 0.25f}, {0, 0, 1}, 0.0f);  // seen at grazing incidence
+    map->addPlane({0.25f, RANGE, 0.25f}, {0, 1, 0}, 0.0f);  // seen from its front
+    auto scan = mrpt::maps::CSimplePointsMap::Create();
+    scan->insertPoint(RANGE, 0.25, 0.25);
+    scan->insertPoint(0.25, RANGE, 0.25);
+
+    const auto off = runMatcher(makeMatcher(), map, scan);
+    const auto on  = runMatcher(makeMatcher("angular_sigma_deg: 0.1\n"), map, scan);
+    ASSERT_EQUAL_(on.paired_cov2cov.size(), 2U);
+
+    const double across = mrpt::square(RANGE * mrpt::DEG2RAD(0.1));
+    ASSERT_NEAR_(
+        1.0 / informationOf(on, 0)(2, 2), 1.0 / informationOf(off, 0)(2, 2) + across, 1e-3);
+    // The ray is almost its normal, there is only a tiny part of it:
+    ASSERT_NEAR_(1.0 / informationOf(on, 1)(1, 1), 1.0 / informationOf(off, 1)(1, 1), 1e-5);
+    std::cout << "test_angular_sigma: OK\n";
+}
+
 // `gaussian_weight` scales the pairings with Gaussian and thin cells, not those with planes.
 void test_gaussian_weight()
 {
@@ -760,6 +783,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         test_thin_cells_pair_count();
         test_gaussian_weight();
         test_median_mahalanobis();
+        test_angular_sigma();
         test_wrong_layers_throw();
         test_empty_map_is_skipped();
         test_paired_ratio_ignores_immature_cells();
