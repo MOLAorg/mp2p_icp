@@ -60,10 +60,11 @@ void test_LogRecord_IO()
         LogRecord log;
 
         // Populate standard fields
-        log.icpResult.nIterations                      = 42;
-        log.icpResult.quality                          = 0.95;
-        log.icpParameters.maxIterations                = 100;
-        log.icpParameters.freezePairingsAfterIteration = 3;
+        log.icpResult.nIterations                          = 42;
+        log.icpResult.quality                              = 0.95;
+        log.icpParameters.maxIterations                    = 100;
+        log.icpParameters.freezePairingsAfterIteration     = 3;
+        log.icpParameters.covariance_params.max_pair_sigma = 1.5;
         log.initialGuessLocalWrtGlobal = mrpt::math::TPose3D(1, 2, 3, 0.1, 0.2, 0.3);
 
         // Populate maps
@@ -106,6 +107,7 @@ void test_LogRecord_IO()
         ASSERT_NEAR_(log.icpResult.quality, 0.95, 1e-6);
         ASSERT_EQUAL_(log.icpParameters.maxIterations, 100U);
         ASSERT_EQUAL_(log.icpParameters.freezePairingsAfterIteration, 3U);
+        ASSERT_NEAR_(log.icpParameters.covariance_params.max_pair_sigma, 1.5, 1e-9);
         ASSERT_NEAR_(log.initialGuessLocalWrtGlobal.x, 1.0, 1e-6);
 
         // Verify Maps

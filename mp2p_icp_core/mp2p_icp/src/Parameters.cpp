@@ -27,7 +27,7 @@ const bool MP2P_ICP_GENERATE_DEBUG_FILES =
     mrpt::get_env<bool>("MP2P_ICP_GENERATE_DEBUG_FILES", false);
 
 // Implementation of the CSerializable virtual interface:
-uint8_t Parameters::serializeGetVersion() const { return 4; }
+uint8_t Parameters::serializeGetVersion() const { return 5; }
 void    Parameters::serializeTo(mrpt::serialization::CArchive& out) const
 {
     out << maxIterations << minAbsStep_trans << minAbsStep_rot;
@@ -40,6 +40,7 @@ void    Parameters::serializeTo(mrpt::serialization::CArchive& out) const
         << covariance_params.floor_sigma_angles << covariance_params.finDif_xyz
         << covariance_params.finDif_angles;  // v3
     out << freezePairingsAfterIteration;  // v4
+    out << covariance_params.max_pair_sigma;  // v5
 }
 void Parameters::serializeFrom(mrpt::serialization::CArchive& in, uint8_t version)
 {
@@ -52,6 +53,7 @@ void Parameters::serializeFrom(mrpt::serialization::CArchive& in, uint8_t versio
         case 2:
         case 3:
         case 4:
+        case 5:
         {
             in >> maxIterations >> minAbsStep_trans >> minAbsStep_rot;
             in >> generateDebugFiles >> debugFileNameFormat;
@@ -75,6 +77,10 @@ void Parameters::serializeFrom(mrpt::serialization::CArchive& in, uint8_t versio
             if (version >= 4)
             {
                 in >> freezePairingsAfterIteration;
+            }
+            if (version >= 5)
+            {
+                in >> covariance_params.max_pair_sigma;
             }
         }
         break;
