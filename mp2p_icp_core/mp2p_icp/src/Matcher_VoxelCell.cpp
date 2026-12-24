@@ -483,6 +483,13 @@ bool Matcher_VoxelCell::impl_match(
                 globalLayerName.c_str(), itGlobal->second->GetRuntimeClass()->className);
         }
 
+        // Nothing to pair with yet. The scan points are not counted as potential
+        // pairings either, so the rest of matchers set the paired ratio.
+        if (itGlobal->second->isEmpty())
+        {
+            continue;
+        }
+
         collect_scan_entities(*itLocal->second, localLayerName, entities);
         pair_entities(*map, entities, localPose, mc.icpIteration, out);
     }
