@@ -607,6 +607,18 @@ void test_empty_map_is_skipped()
     const auto out = runMatcher(makeMatcher(), map, scan);
     ASSERT_(out.empty());
     ASSERT_EQUAL_(out.potential_pairings, 0U);
+
+    // A scan layer that does not match the settings is an error all the same:
+    bool thrown = false;
+    try
+    {
+        runMatcher(makeMatcher("scan_side: point_covs\n"), map, scan);
+    }
+    catch (const std::exception&)
+    {
+        thrown = true;
+    }
+    ASSERT_(thrown);
     std::cout << "test_empty_map_is_skipped: OK\n";
 }
 
