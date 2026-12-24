@@ -104,9 +104,12 @@ struct Pairings
 
     /// Each Matcher will add pairings in the fields above, and will increment
     /// this `potential_pairings` with the maximum number of potential pairings
-    /// that it might have found. That is, the ratio of successful pairings
-    /// is `this->size() / double(potential_pairings)`.
+    /// that it might have found. See paired_ratio().
     uint64_t potential_pairings = 0;
+
+    /// How many of the pairings above come from matchers that do not take part
+    /// in the paired ratio, and are not in `potential_pairings` either.
+    uint64_t pairings_out_of_ratio = 0;
 
     /** @} */
 
@@ -121,6 +124,11 @@ struct Pairings
 
     /** Overall number of element-to-element pairings (points, lines, planes) */
     virtual size_t size() const;
+
+    /** The ratio of successful pairings, 0 if there were no potential ones:
+     *  those that count for it (see `pairings_out_of_ratio`) over
+     *  `potential_pairings`. */
+    double paired_ratio() const;
 
     /** Returns a string summarizing all the paired elements */
     virtual std::string contents_summary() const;

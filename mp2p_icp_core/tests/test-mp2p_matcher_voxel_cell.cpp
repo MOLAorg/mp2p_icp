@@ -530,6 +530,16 @@ void test_paired_ratio_ignores_immature_cells()
     const auto out = runMatcher(makeMatcher(), map, scan);
     ASSERT_EQUAL_(out.paired_cov2cov.size(), 1U);
     ASSERT_EQUAL_(out.potential_pairings, 2U);
+
+    ASSERT_NEAR_(out.paired_ratio(), 0.5, 1e-9);
+
+    // The same pairings, without any effect on the ratio of other matchers:
+    auto all               = mp2p_icp::Pairings();
+    all.potential_pairings = 10;
+    all.paired_cov2cov.resize(4);
+    all.push_back(runMatcher(makeMatcher("count_in_paired_ratio: false\n"), map, scan));
+    ASSERT_EQUAL_(all.paired_cov2cov.size(), 5U);
+    ASSERT_NEAR_(all.paired_ratio(), 0.4, 1e-9);
     std::cout << "test_paired_ratio_ignores_immature_cells: OK\n";
 }
 

@@ -182,6 +182,7 @@ void Matcher_VoxelCell::initialize(const mrpt::containers::yaml& params)
     MCP_LOAD_OPT(params, thin_cell_rings);
     MCP_LOAD_OPT(params, thin_cell_elevation_sigma_deg);
     MCP_LOAD_OPT(params, gaussian_weight);
+    MCP_LOAD_OPT(params, count_in_paired_ratio);
     MCP_LOAD_OPT(params, parallelization_grain_size);
 
     ASSERT_GT_(residual_sigma, 0);
@@ -404,7 +405,14 @@ void Matcher_VoxelCell::pair_entities(
     // Entities on cells that are not mature yet can be neither paired nor
     // failed: they are left out of the paired ratio, so a young map is not
     // mistaken for a bad registration.
-    out.potential_pairings += N - nImmature;
+    if (count_in_paired_ratio)
+    {
+        out.potential_pairings += N - nImmature;
+    }
+    else
+    {
+        out.pairings_out_of_ratio += nPaired;
+    }
 
     if (dbg)
     {

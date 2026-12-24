@@ -232,6 +232,47 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
             }
         }
 
+        // -------------------------------------------------------------------
+        // Test 5: pairings that say nothing along some directions, next to
+        // others of bounded variance. They must not make the result worse.
+        // -------------------------------------------------------------------
+        {
+            const auto addPlanes = [](mp2p_icp::Pairings& p, float infoNormal, float infoInPlane)
+            {
+                for (int i = 0; i < 300; i++)
+                {
+                    const float u = -5.0f + 0.7f * static_cast<float>(i % 15);
+                    const float v = -5.0f + 0.5f * static_cast<float>(i / 15);
+
+                    std::vector<float> info(3, infoInPlane);
+                    info.at(i % 3) = infoNormal;
+
+                    auto& q  = p.paired_cov2cov.emplace_back();
+                    q.local  = (i % 3 == 0)   ? mrpt::math::TPoint3Df(5, u, v)
+                               : (i % 3 == 1) ? mrpt::math::TPoint3Df(u, 5, v)
+                                              : mrpt::math::TPoint3Df(u, v, 5);
+                    q.global = q.local;
+                    q.cov_inv.setDiagonal(info);
+                }
+            };
+            mp2p_icp::CovarianceParameters par;
+            par.method = mp2p_icp::CovarianceParameters::Method::Censi3D;
+
+            mp2p_icp::Pairings pairs;
+            addPlanes(pairs, 500.0f, 0.5f);
+            const double alone = std::sqrt(mp2p_icp::covariance(pairs, identityPose, par)(0, 0));
+
+            addPlanes(pairs, 2000.0f, 2.5e-4f);
+            const double unbounded =
+                std::sqrt(mp2p_icp::covariance(pairs, identityPose, par)(0, 0));
+            par.max_pair_sigma   = std::sqrt(2.0);
+            const double bounded = std::sqrt(mp2p_icp::covariance(pairs, identityPose, par)(0, 0));
+            std::cout << "[Test5] sigma_x: " << alone << ", " << unbounded << ", " << bounded
+                      << "\n";
+            ASSERT_GT_(unbounded, 5 * alone);
+            ASSERT_LT_(bounded, alone);
+        }
+
         std::cout << "All Censi3D covariance tests passed.\n";
     }
     catch (std::exception& e)

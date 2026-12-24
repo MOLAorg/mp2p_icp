@@ -30,7 +30,7 @@
 
 using namespace mp2p_icp;
 
-static const uint8_t SERIALIZATION_VERSION = 3;
+static const uint8_t SERIALIZATION_VERSION = 4;
 
 Pairings::~Pairings() = default;
 
@@ -42,6 +42,7 @@ void Pairings::serializeTo(mrpt::serialization::CArchive& out) const
     out << potential_pairings;  // v1
     out << paired_cov2cov;  // v2
     // v3: per-point weights removed (unused, superseded by PairWeights::pt2pt)
+    out << pairings_out_of_ratio;  // v4
 }
 
 void Pairings::serializeFrom(mrpt::serialization::CArchive& in)
@@ -67,6 +68,10 @@ void Pairings::serializeFrom(mrpt::serialization::CArchive& in)
     if (readVersion >= 2)
     {
         in >> paired_cov2cov;
+    }
+    if (readVersion >= 4)
+    {
+        in >> pairings_out_of_ratio;
     }
 }
 
@@ -148,6 +153,7 @@ void Pairings::push_back(const Pairings& o)
     push_back_copy(o.paired_pl2pl, paired_pl2pl);
     push_back_copy(o.paired_cov2cov, paired_cov2cov);
     potential_pairings += o.potential_pairings;
+    pairings_out_of_ratio += o.pairings_out_of_ratio;
 }
 
 void Pairings::push_back(Pairings&& o)
@@ -158,13 +164,24 @@ void Pairings::push_back(Pairings&& o)
     push_back_move(std::move(o.paired_ln2ln), paired_ln2ln);
     push_back_move(std::move(o.paired_pl2pl), paired_pl2pl);
     push_back_move(std::move(o.paired_cov2cov), paired_cov2cov);
-    potential_pairings = o.potential_pairings;
+    potential_pairings += o.potential_pairings;
+    pairings_out_of_ratio += o.pairings_out_of_ratio;
 }
 
 size_t Pairings::size() const
 {
     return paired_pt2pt.size() + paired_pt2ln.size() + paired_pt2pl.size() + paired_ln2ln.size() +
            paired_pl2pl.size() + paired_cov2cov.size();
+}
+
+double Pairings::paired_ratio() const
+{
+    const uint64_t n = size();
+    if (potential_pairings == 0 || n <= pairings_out_of_ratio)
+    {
+        return 0;
+    }
+    return static_cast<double>(n - pairings_out_of_ratio) / static_cast<double>(potential_pairings);
 }
 
 template <typename CONTAINER>

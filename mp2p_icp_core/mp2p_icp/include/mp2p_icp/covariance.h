@@ -72,6 +72,13 @@ struct CovarianceParameters
      *  isotropic point-noise std-dev [m]. */
     double defaultPointSigma = 0.02;
 
+    /** Upper bound [m] of the sigma of a cov2cov pairing along any direction,
+     *  in the Censi3D method (0: none). That method weighs all the pairings
+     *  alike, so one that says nothing along some direction, such as a point
+     *  on a plane given by its normal alone, would otherwise add its huge
+     *  variance to the result, instead of nothing. */
+    double max_pair_sigma = 0.0;
+
     /** Per-axis floor added to the resulting covariance diagonal. Stored as
      *  std-dev for readability; squared internally. Useful to absorb
      *  unmodelled errors and keep downstream filters numerically stable. */
@@ -87,6 +94,7 @@ struct CovarianceParameters
      *
      *    method:               "InverseHessian" | "Censi3D" | "InverseHessianNumeric"
      *    defaultPointSigma:    [m]
+     *    max_pair_sigma:       [m]
      *    floor_sigma_xyz:      [m]
      *    floor_sigma_angles:   [rad]   (use floor_sigma_angles_deg for degrees)
      *    floor_sigma_angles_deg: [deg] (alternative to the radian form)

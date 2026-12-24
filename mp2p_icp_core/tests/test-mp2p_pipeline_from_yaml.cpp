@@ -184,6 +184,7 @@ void test_covariance_params_save_load_roundtrip()
     mp2p_icp::CovarianceParameters in;
     in.method             = mp2p_icp::CovarianceParameters::Method::Censi3D;
     in.defaultPointSigma  = 0.123;
+    in.max_pair_sigma     = 1.5;
     in.floor_sigma_xyz    = 0.05;
     in.floor_sigma_angles = 0.01;
     in.finDif_xyz         = 1e-6;
@@ -197,6 +198,7 @@ void test_covariance_params_save_load_roundtrip()
 
     ASSERT_(out.method == in.method);
     ASSERT_NEAR_(out.defaultPointSigma, in.defaultPointSigma, 1e-12);
+    ASSERT_NEAR_(out.max_pair_sigma, in.max_pair_sigma, 1e-12);
     ASSERT_NEAR_(out.floor_sigma_xyz, in.floor_sigma_xyz, 1e-12);
     ASSERT_NEAR_(out.floor_sigma_angles, in.floor_sigma_angles, 1e-12);
     ASSERT_NEAR_(out.finDif_xyz, in.finDif_xyz, 1e-15);
