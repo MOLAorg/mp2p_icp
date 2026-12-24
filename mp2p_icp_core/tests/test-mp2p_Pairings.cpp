@@ -184,8 +184,12 @@ void test_Pairings_PushBack()
     p2.paired_pt2pl.resize(1);
     p2.potential_pairings = 20;
 
+    p2.pairings_out_of_ratio = 2;
+    ASSERT_NEAR_(p2.paired_ratio(), 1.0 / 20, 1e-9);
+
     // Merge p2 into p1
     p1.push_back(p2);
+    ASSERT_EQUAL_(p1.pairings_out_of_ratio, 2ULL);
 
     ASSERT_EQUAL_(p1.paired_pt2pt.size(), 3ULL);
     ASSERT_EQUAL_(p1.paired_pt2pl.size(), 1ULL);
@@ -194,6 +198,12 @@ void test_Pairings_PushBack()
     // The same if moved:
     p1.push_back(std::move(p2));
     ASSERT_EQUAL_(p1.potential_pairings, 50ULL);
+    ASSERT_EQUAL_(p1.pairings_out_of_ratio, 4ULL);
+
+    // No pairing left of those that count:
+    p1.paired_pt2pt.clear();
+    p1.paired_pt2pl.clear();
+    ASSERT_EQUAL_(p1.paired_ratio(), 0.0);
 
     std::cout << "[Test Passed] Pairings push_back\n";
 }

@@ -176,12 +176,12 @@ size_t Pairings::size() const
 
 double Pairings::paired_ratio() const
 {
-    if (potential_pairings == 0)
+    const uint64_t n = size();
+    if (potential_pairings == 0 || n <= pairings_out_of_ratio)
     {
         return 0;
     }
-    return static_cast<double>(size() - pairings_out_of_ratio) /
-           static_cast<double>(potential_pairings);
+    return static_cast<double>(n - pairings_out_of_ratio) / static_cast<double>(potential_pairings);
 }
 
 template <typename CONTAINER>
