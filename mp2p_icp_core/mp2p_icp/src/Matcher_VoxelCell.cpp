@@ -178,6 +178,7 @@ void Matcher_VoxelCell::initialize(const mrpt::containers::yaml& params)
     MCP_LOAD_OPT(params, information_floor);
     MCP_LOAD_OPT(params, neighbor_fallback);
     MCP_LOAD_OPT(params, max_mahalanobis);
+    MCP_LOAD_OPT(params, max_median_mahalanobis);
     MCP_LOAD_OPT(params, pairs_reference_count);
     MCP_LOAD_OPT(params, thin_cell_rings);
     MCP_LOAD_OPT(params, thin_cell_elevation_sigma_deg);
@@ -268,6 +269,7 @@ void Matcher_VoxelCell::pair_entities(
     const Eigen::Matrix3d R          = localPose.getRotationMatrix().asEigen();
     const double          maxMahal2  = max_mahalanobis * max_mahalanobis;
     const bool            checkMahal = max_mahalanobis > 0;
+    const bool            needMahal  = checkMahal || max_median_mahalanobis > 0 || dbg;
     const double          elevSigma  = mrpt::DEG2RAD(thin_cell_elevation_sigma_deg);
 
     // One slot per entity, filled in parallel and compacted in order, so the
@@ -276,10 +278,10 @@ void Matcher_VoxelCell::pair_entities(
     std::vector<uint8_t>               valid(N, 0);
     std::vector<uint8_t>               immature(N, 0);
     std::vector<uint8_t>               thin(N, 0);
+    std::vector<float>                 mahal2(needMahal ? N : 0, 0);
 
     // Diagnostics only: 0 none, 1 own cell, 2 neighbor, 3 outside, 4 gated.
     std::vector<uint8_t> dbgKind(dbg ? N : 0, 0);
-    std::vector<float>   dbgMahal2(dbg ? N : 0, 0);
     std::vector<float>   dbgPlaneVar(dbg ? N : 0, -1);
 
     auto lambdaPair = [&](size_t i)
@@ -317,11 +319,14 @@ void Matcher_VoxelCell::pair_entities(
 
         auto info = pair_information(*cell, S, residual_sigma, information_floor);
 
-        if (dbg)
+        if (needMahal)
         {
             const Eigen::Vector3d r(g.x - cell->mean.x, g.y - cell->mean.y, g.z - cell->mean.z);
-            dbgMahal2[i] = static_cast<float>(r.dot(info.asEigen() * r));
-            dbgKind[i]   = q.from_neighbor ? 2 : 1;
+            mahal2[i] = static_cast<float>(r.dot(info.asEigen() * r));
+        }
+        if (dbg)
+        {
+            dbgKind[i] = q.from_neighbor ? 2 : 1;
             if (cell->model == CellModel::Plane)
             {
                 const Eigen::Vector3d n(cell->normal.x, cell->normal.y, cell->normal.z);
@@ -329,17 +334,13 @@ void Matcher_VoxelCell::pair_entities(
             }
         }
 
-        if (checkMahal)
+        if (checkMahal && mahal2[i] > maxMahal2)
         {
-            const Eigen::Vector3d r(g.x - cell->mean.x, g.y - cell->mean.y, g.z - cell->mean.z);
-            if (r.dot(info.asEigen() * r) > maxMahal2)
+            if (dbg)
             {
-                if (dbg)
-                {
-                    dbgKind[i] = 4;
-                }
-                return;
+                dbgKind[i] = 4;
             }
+            return;
         }
 
         if (cell->model != CellModel::Plane && gaussian_weight != 1.0)
@@ -390,6 +391,26 @@ void Matcher_VoxelCell::pair_entities(
             MIN_COUNTED_FRACTION * static_cast<double>(nPaired));
         scale *= static_cast<double>(pairs_reference_count) / nCounted;
     }
+    if (max_median_mahalanobis > 0 && nPaired > 0)
+    {
+        std::vector<float> d2;
+        d2.reserve(nPaired);
+        for (size_t i = 0; i < N; i++)
+        {
+            if (valid[i])
+            {
+                d2.push_back(mahal2[i]);
+            }
+        }
+        const auto mid = d2.begin() + static_cast<std::ptrdiff_t>(d2.size() / 2);
+        std::nth_element(d2.begin(), mid, d2.end());
+
+        const double excess2 = *mid / mrpt::square(max_median_mahalanobis);
+        if (excess2 > 1)
+        {
+            scale /= mrpt::square(excess2);
+        }
+    }
     const auto scalef = static_cast<float>(scale);
 
     out.paired_cov2cov.reserve(out.paired_cov2cov.size() + nPaired);
@@ -433,7 +454,7 @@ void Matcher_VoxelCell::pair_entities(
             {
                 continue;
             }
-            const double m2 = dbgMahal2[i];
+            const double m2 = mahal2[i];
             mahal.push_back(std::sqrt(m2));
             in2 += m2 <= c2 ? 1 : 0;
             in3 += m2 <= c3 ? 1 : 0;

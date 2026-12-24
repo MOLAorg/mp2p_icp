@@ -437,6 +437,35 @@ void test_thin_cells()
     std::cout << "test_thin_cells: OK\n";
 }
 
+// `max_median_mahalanobis`: the weight falls if most of the cells do not fit.
+void test_median_mahalanobis()
+{
+    auto map = std::make_shared<TestCellMap>();
+    for (int i = 0; i < 5; i++)
+    {
+        map->addPlane({0.25f + 0.5f * static_cast<float>(i), 0.25f, 0.25f}, {0, 0, 1}, 0.0f);
+    }
+    // The information of the pairings, relative to that without the option, for a
+    // scan with the first three points at `far` sigmas from their planes:
+    const auto relativeInformation = [&](double far)
+    {
+        auto scan = mrpt::maps::CSimplePointsMap::Create();
+        for (int i = 0; i < 5; i++)
+        {
+            const double z = 0.25 + SIGMA * (i < 3 ? far : 0.1);
+            scan->insertPoint(0.25 + 0.5 * i, 0.25, z);
+        }
+        const auto off = runMatcher(makeMatcher(), map, scan);
+        const auto on  = runMatcher(makeMatcher("max_median_mahalanobis: 2\n"), map, scan);
+        ASSERT_EQUAL_(on.paired_cov2cov.size(), 5U);
+        return informationOf(on, 4)(2, 2) / informationOf(off, 4)(2, 2);
+    };
+    ASSERT_NEAR_(relativeInformation(1.0), 1.0, 1e-6);
+    ASSERT_NEAR_(relativeInformation(1.9), 1.0, 1e-6);
+    ASSERT_NEAR_(relativeInformation(4.0), 1.0 / 16, 1e-3);
+    std::cout << "test_median_mahalanobis: OK\n";
+}
+
 // `gaussian_weight` scales the pairings with Gaussian and thin cells, not those with planes.
 void test_gaussian_weight()
 {
@@ -730,6 +759,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         test_thin_cells();
         test_thin_cells_pair_count();
         test_gaussian_weight();
+        test_median_mahalanobis();
         test_wrong_layers_throw();
         test_empty_map_is_skipped();
         test_paired_ratio_ignores_immature_cells();

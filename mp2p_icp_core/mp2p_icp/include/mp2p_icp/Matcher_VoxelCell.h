@@ -127,6 +127,13 @@ class Matcher_VoxelCell : public Matcher
      *  exceeds this [sigmas]. */
     double max_mahalanobis = 0;
 
+    /** If >0, and the median Mahalanobis distance of the pairings of a layer
+     *  match (before `weight`) is larger, all of them are scaled by the fourth
+     *  power of `max_median_mahalanobis / median`. If most cells do not fit,
+     *  either the scan is still too far from its place to be paired with them
+     *  or they do not describe what it sees: other matchers must decide. */
+    double max_median_mahalanobis = 0;
+
     /** If >0, every pairing's information is further scaled by
      *  `pairs_reference_count / N`, N the number of pairings of each layer
      *  match, so the total information of the block does not depend on how
@@ -164,8 +171,9 @@ class Matcher_VoxelCell : public Matcher
      *  - `layerMatches`: sequence of `{global: "name", local: "name"}`.
      *  - `scan_side`: `points` (default), `point_covs`.
      *  - `weight`, `residual_sigma`, `information_floor`,
-     *    `neighbor_fallback`, `max_mahalanobis`, `pairs_reference_count`,
-     *    `thin_cell_rings`, `thin_cell_elevation_sigma_deg`, `gaussian_weight`,
+     *    `neighbor_fallback`, `max_mahalanobis`, `max_median_mahalanobis`,
+     *    `pairs_reference_count`, `thin_cell_rings`,
+     *    `thin_cell_elevation_sigma_deg`, `gaussian_weight`,
      *    `count_in_paired_ratio`, `parallelization_grain_size`: see the
      *    fields above.
      */
