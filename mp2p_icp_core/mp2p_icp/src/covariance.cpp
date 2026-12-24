@@ -349,13 +349,25 @@ mrpt::math::CMatrixDouble66 covariance_censi3d(
         accum_3x6(jacobian_point(R, pr.local), Sigma_iso_pt2pt);
     }
 
-    // cov2cov: per-pair Sigma_z = inv(cov_inv).
+    // cov2cov: per-pair Sigma_z = inv(cov_inv), maybe bounded.
+    const double minInfo = p.max_pair_sigma > 0 ? 1.0 / (p.max_pair_sigma * p.max_pair_sigma) : 0.0;
     for (const auto& pr : in.paired_cov2cov)
     {
         const Eigen::Matrix3d cov_inv = pr.cov_inv.asEigen().cast<double>();
-        // Use LDLT-based solve to avoid forming an explicit inverse on
-        // ill-conditioned matrices.
-        const Eigen::Matrix3d Sigma_z = cov_inv.ldlt().solve(Eigen::Matrix3d::Identity());
+        Eigen::Matrix3d       Sigma_z;
+        if (minInfo > 0)
+        {
+            Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es;
+            es.computeDirect(cov_inv);
+            const Eigen::Vector3d variances = es.eigenvalues().cwiseMax(minInfo).cwiseInverse();
+            Sigma_z = es.eigenvectors() * variances.asDiagonal() * es.eigenvectors().transpose();
+        }
+        else
+        {
+            // Use LDLT-based solve to avoid forming an explicit inverse on
+            // ill-conditioned matrices.
+            Sigma_z = cov_inv.ldlt().solve(Eigen::Matrix3d::Identity());
+        }
         accum_3x6(jacobian_point(R, pr.local), Sigma_z);
     }
 
@@ -430,6 +442,7 @@ void CovarianceParameters::load_from(const mrpt::containers::yaml& p)
         method = mrpt::typemeta::TEnumType<Method>::name2value(p["method"].as<std::string>());
     }
     MCP_LOAD_OPT(p, defaultPointSigma);
+    MCP_LOAD_OPT(p, max_pair_sigma);
     MCP_LOAD_OPT(p, floor_sigma_xyz);
     MCP_LOAD_OPT(p, floor_sigma_angles);
     if (p.has("floor_sigma_angles_deg"))
@@ -444,6 +457,7 @@ void CovarianceParameters::save_to(mrpt::containers::yaml& p) const
 {
     p["method"] = mrpt::typemeta::TEnumType<Method>::value2name(method);
     MCP_SAVE(p, defaultPointSigma);
+    MCP_SAVE(p, max_pair_sigma);
     MCP_SAVE(p, floor_sigma_xyz);
     MCP_SAVE(p, floor_sigma_angles);
     MCP_SAVE(p, finDif_xyz);
