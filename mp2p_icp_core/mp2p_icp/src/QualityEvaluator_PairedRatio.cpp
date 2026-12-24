@@ -62,10 +62,8 @@ QualityEvaluator::Result QualityEvaluator_PairedRatio::evaluate(
         pairings = &newPairings;
     }
 
-    const auto nEffectiveLocalPoints = pairings->potential_pairings;
-
     Result r;
-    r.quality = nEffectiveLocalPoints ? pairings->size() / double(nEffectiveLocalPoints) : .0;
+    r.quality = pairings->paired_ratio();
 
     r.hard_discard = r.quality < absolute_minimum_pairing_ratio;
 

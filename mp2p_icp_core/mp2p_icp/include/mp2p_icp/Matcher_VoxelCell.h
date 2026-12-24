@@ -150,6 +150,13 @@ class Matcher_VoxelCell : public Matcher
      *  relative to those with plane cells. */
     double gaussian_weight = 1.0;
 
+    /** If false, neither the pairings nor the points without one enter the
+     *  paired ratio, the usual measure of the overlap of a scan with the map.
+     *  Points farther apart than the cells (e.g. the ground seen from high
+     *  above) leave most cells empty, however good the overlap is. Only for
+     *  its use next to another matcher, which then gives the ratio alone. */
+    bool count_in_paired_ratio = true;
+
     /** When TBB is enabled, the grain size of the parallel loop. */
     uint32_t parallelization_grain_size = 512;
 
@@ -159,7 +166,8 @@ class Matcher_VoxelCell : public Matcher
      *  - `weight`, `residual_sigma`, `information_floor`,
      *    `neighbor_fallback`, `max_mahalanobis`, `pairs_reference_count`,
      *    `thin_cell_rings`, `thin_cell_elevation_sigma_deg`, `gaussian_weight`,
-     *    `parallelization_grain_size`: see the fields above.
+     *    `count_in_paired_ratio`, `parallelization_grain_size`: see the
+     *    fields above.
      */
     void initialize(const mrpt::containers::yaml& params) override;
 

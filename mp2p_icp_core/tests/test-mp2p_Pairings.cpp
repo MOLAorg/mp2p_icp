@@ -33,6 +33,7 @@
 #include <mrpt/viz/CTexturedPlane.h>
 
 #include <iostream>
+#include <utility>
 
 using namespace mp2p_icp;
 using namespace mrpt::math;
@@ -96,7 +97,8 @@ void test_Pairings_Serialization()
     }
 
     // Metadata
-    p1.potential_pairings = 100;
+    p1.potential_pairings    = 100;
+    p1.pairings_out_of_ratio = 3;
 
     // 2. Serialize
     // ---------------------------------------------------
@@ -119,6 +121,7 @@ void test_Pairings_Serialization()
     ASSERT_EQUAL_(p1.paired_pl2pl.size(), p2.paired_pl2pl.size());
 
     ASSERT_EQUAL_(p1.potential_pairings, p2.potential_pairings);
+    ASSERT_EQUAL_(p1.pairings_out_of_ratio, p2.pairings_out_of_ratio);
 
     // Deep check one element
     const auto& pt1 = p1.paired_pt2pt[0];
@@ -187,6 +190,10 @@ void test_Pairings_PushBack()
     ASSERT_EQUAL_(p1.paired_pt2pt.size(), 3ULL);
     ASSERT_EQUAL_(p1.paired_pt2pl.size(), 1ULL);
     ASSERT_EQUAL_(p1.potential_pairings, 30ULL);
+
+    // The same if moved:
+    p1.push_back(std::move(p2));
+    ASSERT_EQUAL_(p1.potential_pairings, 50ULL);
 
     std::cout << "[Test Passed] Pairings push_back\n";
 }
