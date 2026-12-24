@@ -181,11 +181,13 @@ void Matcher_VoxelCell::initialize(const mrpt::containers::yaml& params)
     MCP_LOAD_OPT(params, pairs_reference_count);
     MCP_LOAD_OPT(params, thin_cell_rings);
     MCP_LOAD_OPT(params, thin_cell_elevation_sigma_deg);
+    MCP_LOAD_OPT(params, gaussian_weight);
     MCP_LOAD_OPT(params, parallelization_grain_size);
 
     ASSERT_GT_(residual_sigma, 0);
     ASSERT_GE_(information_floor, 0);
     ASSERT_GE_(thin_cell_elevation_sigma_deg, 0);
+    ASSERT_GE_(gaussian_weight, 0);
     ASSERT_GT_(parallelization_grain_size, 0U);
 
     ASSERTMSG_(params.has("layerMatches"), "Matcher_VoxelCell: 'layerMatches' is required");
@@ -312,7 +314,7 @@ void Matcher_VoxelCell::pair_entities(
             S.asEigen() += elevationCovariance(e.local, R, elevSigma, thinCell.rings);
         }
 
-        const auto info = pair_information(*cell, S, residual_sigma, information_floor);
+        auto info = pair_information(*cell, S, residual_sigma, information_floor);
 
         if (dbg)
         {
@@ -337,6 +339,11 @@ void Matcher_VoxelCell::pair_entities(
                 }
                 return;
             }
+        }
+
+        if (cell->model != CellModel::Plane && gaussian_weight != 1.0)
+        {
+            info *= gaussian_weight;
         }
 
         auto& p     = slots[i];
@@ -477,6 +484,14 @@ bool Matcher_VoxelCell::impl_match(
         }
 
         collect_scan_entities(*itLocal->second, localLayerName, entities);
+
+        // Nothing to pair with yet. The scan points are not counted as potential
+        // pairings either, so the rest of matchers set the paired ratio.
+        if (itGlobal->second->isEmpty())
+        {
+            continue;
+        }
+
         pair_entities(*map, entities, localPose, mc.icpIteration, out);
     }
 

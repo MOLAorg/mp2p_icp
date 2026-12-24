@@ -437,6 +437,33 @@ void test_thin_cells()
     std::cout << "test_thin_cells: OK\n";
 }
 
+// `gaussian_weight` scales the pairings with Gaussian and thin cells, not those with planes.
+void test_gaussian_weight()
+{
+    auto map  = std::make_shared<TestCellMap>();
+    auto scan = mrpt::maps::CSimplePointsMap::Create();
+
+    scan->insertPoint(addCellWithRings(*map, 0, 4));
+    scan->insertPoint(addCellWithRings(*map, 1, 2));
+    const mrpt::math::TPoint3Df gaussian(5.25f, 0.25f, 0.25f);
+    map->addGaussian(gaussian, {1e-3f, 0.0f, 0.0f, 2e-3f, 0.0f, 3e-3f});
+    scan->insertPoint(gaussian);
+
+    const std::string thin = "thin_cell_rings: 3\n";
+    const auto        base = runMatcher(makeMatcher(thin), map, scan);
+    const auto        half = runMatcher(makeMatcher(thin + "gaussian_weight: 0.5\n"), map, scan);
+    ASSERT_EQUAL_(base.paired_cov2cov.size(), 3U);
+    ASSERT_EQUAL_(half.paired_cov2cov.size(), 3U);
+
+    const std::array<double, 3> expected = {1.0, 0.5, 0.5};
+    for (size_t i = 0; i < expected.size(); i++)
+    {
+        const Eigen::Matrix3d ref = expected.at(i) * informationOf(base, i);
+        ASSERT_LT_(maxRelDiff(informationOf(half, i), ref), TOL_RELATIVE);
+    }
+    std::cout << "test_gaussian_weight: OK\n";
+}
+
 // Thin cells are left out of the count of `pairs_reference_count`, down to a
 // quarter of the pairings; gated pairings do not count at all.
 void test_thin_cells_pair_count()
@@ -569,6 +596,32 @@ void test_point_covs_scan_side()
     std::cout << "test_point_covs_scan_side: OK\n";
 }
 
+// An empty map of cells is not an error, and its missing pairings are not
+// counted as failed ones.
+void test_empty_map_is_skipped()
+{
+    auto map  = std::make_shared<TestCellMap>();
+    auto scan = mrpt::maps::CSimplePointsMap::Create();
+    scan->insertPointFast(0.25f, 0.25f, 0.25f);
+
+    const auto out = runMatcher(makeMatcher(), map, scan);
+    ASSERT_(out.empty());
+    ASSERT_EQUAL_(out.potential_pairings, 0U);
+
+    // A scan layer that does not match the settings is an error all the same:
+    bool thrown = false;
+    try
+    {
+        runMatcher(makeMatcher("scan_side: point_covs\n"), map, scan);
+    }
+    catch (const std::exception&)
+    {
+        thrown = true;
+    }
+    ASSERT_(thrown);
+    std::cout << "test_empty_map_is_skipped: OK\n";
+}
+
 // A map without the interface, or a missing layer, must stop the run.
 void test_wrong_layers_throw()
 {
@@ -666,7 +719,9 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         test_weights_and_gates();
         test_thin_cells();
         test_thin_cells_pair_count();
+        test_gaussian_weight();
         test_wrong_layers_throw();
+        test_empty_map_is_skipped();
         test_paired_ratio_ignores_immature_cells();
         test_point_covs_scan_side();
         test_solve_three_planes();
