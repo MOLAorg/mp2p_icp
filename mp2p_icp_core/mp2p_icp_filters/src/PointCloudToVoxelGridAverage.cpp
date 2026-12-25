@@ -28,6 +28,8 @@
 #include <limits>
 #include <map>
 
+#include "VoxelNumbering.h"
+
 using namespace mp2p_icp_filters;
 
 namespace
@@ -54,10 +56,13 @@ struct PointCloudToVoxelGridAverage::Impl
 
     std::vector<Accumulator> accumulators;
 
-    /// Slot of the voxel each input point fell into, so that the second pass
-    /// does not have to hash the coordinates again. Its capacity is kept across
-    /// calls, since consecutive clouds have a similar number of points.
-    std::vector<uint32_t> slot_of_point;
+    /// Finds the voxel of each point with one hash per point. The hash map above
+    /// then gets each voxel once, in order of first appearance, which leaves it
+    /// in the very same state (and iteration order) as one look-up per point.
+    internal::VoxelNumbering numbering;
+
+    /// Slot, within `accumulators`, of each voxel of `numbering`.
+    std::vector<uint32_t> slot_of_number;
 };
 
 PointCloudToVoxelGridAverage::PointCloudToVoxelGridAverage() : impl_(mrpt::make_impl<Impl>()) {}
@@ -85,55 +90,47 @@ void PointCloudToVoxelGridAverage::processPointCloud(
 
     const std::size_t nPts = xs.size();
 
-    // Slots are stored as 32 bit:
-    ASSERT_LT_(nPts, static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max()));
-
     auto& accum = impl_->accumulators;
-    auto& slots = impl_->slot_of_point;
+    auto& slots = impl_->slot_of_number;
 
-    if (findClosestToAverage)
-    {
-        slots.resize(nPts);
-    }
+    impl_->numbering.run(xs.data(), ys.data(), zs.data(), nPts, resolution_);
+    const auto& voxelOfPoint = impl_->numbering.voxelOfPoint();
 
-    // 1st pass: accumulate the sums of each voxel.
-    auto firstPass = [&](auto& voxels)
+    const auto registerVoxels = [&](auto& voxels)
     {
-        for (std::size_t i = 0; i < nPts; i++)
+        slots.clear();
+        slots.reserve(impl_->numbering.size());
+        for (const auto& k : impl_->numbering.keys())
         {
-            const indices_t key = {coord2idx(xs[i]), coord2idx(ys[i]), coord2idx(zs[i])};
-
-            // try_emplace: single hash lookup for both insert and existing-key
-            // cases. The mapped value is the slot this voxel would take if it
-            // turns out to be new.
-            auto [it, inserted] = voxels.try_emplace(key, static_cast<uint32_t>(accum.size()));
+            // The mapped value is the slot this voxel takes if it is new:
+            const auto [it, inserted] =
+                voxels.try_emplace(indices_t(k.x, k.y, k.z), static_cast<uint32_t>(accum.size()));
             if (inserted)
             {
                 accum.emplace_back();
             }
-
-            const uint32_t slot = it->second;
-            auto&          a    = accum[slot];
-
-            a.sumX += xs[i];
-            a.sumY += ys[i];
-            a.sumZ += zs[i];
-            a.count++;
-
-            if (findClosestToAverage)
-            {
-                slots[i] = slot;
-            }
+            slots.push_back(it->second);
         }
     };
 
     if (use_tsl_robin_map_)
     {
-        firstPass(impl_->slot_of_voxel);
+        registerVoxels(impl_->slot_of_voxel);
     }
     else
     {
-        firstPass(impl_->slot_of_voxel_std_map);
+        registerVoxels(impl_->slot_of_voxel_std_map);
+    }
+
+    // 1st pass: accumulate the sums of each voxel.
+    for (std::size_t i = 0; i < nPts; i++)
+    {
+        auto& a = accum[slots[voxelOfPoint[i]]];
+
+        a.sumX += xs[i];
+        a.sumY += ys[i];
+        a.sumZ += zs[i];
+        a.count++;
     }
 
     // Turn the sums into averages:
@@ -150,11 +147,10 @@ void PointCloudToVoxelGridAverage::processPointCloud(
         return;
     }
 
-    // 2nd pass: the point closest to its voxel average. No hashing here: the
-    // slot of each point was recorded above.
+    // 2nd pass: the point closest to its voxel average.
     for (std::size_t i = 0; i < nPts; i++)
     {
-        auto& a = accum[slots[i]];
+        auto& a = accum[slots[voxelOfPoint[i]]];
 
         const float sqrErr = mrpt::square(xs[i] - a.sumX) + mrpt::square(ys[i] - a.sumY) +
                              mrpt::square(zs[i] - a.sumZ);
@@ -183,10 +179,9 @@ void PointCloudToVoxelGridAverage::clear()
         impl_->slot_of_voxel_std_map.clear();
     }
 
-    // Keep the capacity of these: they are refilled on every run with a
-    // similar number of entries.
+    // Keep its capacity: it is refilled on every run with a similar number of
+    // entries.
     impl_->accumulators.clear();
-    impl_->slot_of_point.clear();
 }
 
 void PointCloudToVoxelGridAverage::visit_voxels(

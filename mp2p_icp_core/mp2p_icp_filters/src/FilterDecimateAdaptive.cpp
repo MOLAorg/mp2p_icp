@@ -30,11 +30,9 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
-#if defined(MP2P_HAS_TBB)
-#include <tbb/enumerable_thread_specific.h>
-#include <tbb/parallel_for.h>
-#endif
+#include "VoxelNumbering.h"
 
 IMPLEMENTS_MRPT_OBJECT(FilterDecimateAdaptive, mp2p_icp_filters::FilterBase, mp2p_icp_filters)
 
@@ -48,10 +46,10 @@ namespace
  * different offsets while the answer stays independent of traversal order,
  * thread count and map type.
  */
-uint32_t rotatingVoxelOffset(const PointCloudToVoxelGrid::indices_t& idx, size_t n)
+uint32_t rotatingVoxelOffset(const internal::VoxelNumbering::Key& idx, size_t n)
 {
-    const int64_t s = static_cast<int64_t>(idx.cx_) + static_cast<int64_t>(idx.cy_) +
-                      static_cast<int64_t>(idx.cz_);
+    const int64_t s =
+        static_cast<int64_t>(idx.x) + static_cast<int64_t>(idx.y) + static_cast<int64_t>(idx.z);
     const int64_t m = static_cast<int64_t>(n);
     return static_cast<uint32_t>(((s % m) + m) % m);
 }
@@ -107,18 +105,11 @@ void FilterDecimateAdaptive::Parameters::load_from_yaml(
 
 struct FilterDecimateAdaptive::Impl
 {
-#if defined(MP2P_HAS_TBB)
-    tbb::enumerable_thread_specific<PointCloudToVoxelGrid> tls;
+    internal::VoxelNumbering numbering;
 
-    /// Where the per-thread grids of `tls` are reassembled. Owning the merged
-    /// voxels here is what keeps voxel_t a plain non-owning span.
-    PointCloudToVoxelGrid merged_grid;
-
-    /// Reusable list of the `tls` grids to merge, to avoid reallocating it.
-    std::vector<const PointCloudToVoxelGrid*> parts;
-#else
-    PointCloudToVoxelGrid filter_grid;
-#endif
+    /// Points of each voxel. Only filled if some output needs more than the first one.
+    std::vector<uint32_t> offsets;
+    std::vector<uint32_t> indices;
 };
 
 FilterDecimateAdaptive::FilterDecimateAdaptive() : impl_(mrpt::make_impl<Impl>())
@@ -169,12 +160,10 @@ void FilterDecimateAdaptive::filter(mp2p_icp::metric_map_t& inOut) const
 
     struct DataPerVoxel
     {
-        // voxel_t is a non-owning span; copy by value so we don't hold a
-        // dangling pointer to the temporary built inside visit_voxels.
-        PointCloudToVoxelGrid::voxel_t   voxel;
-        PointCloudToVoxelGrid::indices_t indices{0, 0, 0};
-        uint32_t                         nextIdx   = 0;
-        bool                             exhausted = false;
+        uint32_t id         = 0;  //!< its number in the VoxelNumbering
+        uint32_t pointCount = 0;
+        uint32_t nextIdx    = 0;
+        bool     exhausted  = false;
 
         /// Where to start taking points from within the voxel (!=0 only for
         /// DecimateMethod::RandomPoint and DecimateMethod::RotatingIndex).
@@ -188,96 +177,46 @@ void FilterDecimateAdaptive::filter(mp2p_icp::metric_map_t& inOut) const
         mrpt::math::TPoint3Df average           = {0, 0, 0};
     };
 
+    // Parse input cloud through subsampling. Voxels come numbered by their
+    // first input point, which is the canonical order the resampling below
+    // walks them in: it does not depend on any hash table.
+    auto& numbering = impl_->numbering;
+    numbering.run(
+        pc.getPointsBufferRef_x().data(), pc.getPointsBufferRef_y().data(),
+        pc.getPointsBufferRef_z().data(), pc.size(), params.voxel_size);
+
+    const std::size_t nTotalVoxels = numbering.size();
+
     // A list of all "valid" voxels:
     std::vector<DataPerVoxel> voxels;
-
-    std::size_t nTotalVoxels = 0;
-
-    const auto lambdaVisitVoxel =
-        [&](const PointCloudToVoxelGrid::indices_t& idx, const PointCloudToVoxelGrid::voxel_t& data)
+    voxels.reserve(nTotalVoxels);
+    for (std::size_t i = 0; i < nTotalVoxels; i++)
     {
-        if (!data.empty())
+        const uint32_t count = numbering.pointCount()[i];
+        if (count < _.minimum_input_points_per_voxel)
         {
-            nTotalVoxels++;
+            continue;
         }
-        if (data.size() < _.minimum_input_points_per_voxel)
-        {
-            return;
-        }
+        auto& v      = voxels.emplace_back();
+        v.id         = static_cast<uint32_t>(i);
+        v.pointCount = count;
+    }
 
-        auto& v   = voxels.emplace_back();
-        v.voxel   = data;
-        v.indices = idx;
+    // The k-th point of a voxel. Only the first one is known beforehand:
+    bool       pointsListed = false;
+    const auto pointOfVoxel = [&](const DataPerVoxel& v, uint32_t k) -> uint32_t
+    {
+        if (k == 0)
+        {
+            return numbering.firstPoint()[v.id];
+        }
+        if (!pointsListed)
+        {
+            numbering.listPoints(impl_->offsets, impl_->indices);
+            pointsListed = true;
+        }
+        return impl_->indices[impl_->offsets[v.id] + k];
     };
-
-    // Parse input cloud through subsampling:
-#if defined(MP2P_HAS_TBB)
-
-    // Clear from past runs:
-    for (auto& grid : impl_->tls)
-    {
-        grid.setConfiguration(params.voxel_size, true);
-    }
-
-    const auto pointCount = pc.size();
-
-    const size_t grainsize = params.parallelization_grain_size;  // minimum block size hint
-
-    tbb::parallel_for(
-        tbb::blocked_range<size_t>(0, pointCount, grainsize),
-        [&](const tbb::blocked_range<size_t>& r)
-        {
-            const auto start  = r.begin();
-            const auto length = r.end() - r.begin();
-
-            bool  tls_exists;
-            auto& grid = impl_->tls.local(tls_exists);
-            if (!tls_exists)
-            {
-                // Configure for first time:
-                grid.setConfiguration(params.voxel_size, true);
-            }
-            grid.processPointCloud(pc, start, length);
-        });
-
-    // Reassemble the per-thread grids: a voxel key is global, so the same
-    // spatial voxel is present in every grid whose block saw points in it.
-    // Visiting the grids separately would treat each fragment as an
-    // independent voxel, which both breaks the one-representative-per-voxel
-    // contract and makes the result depend on how work was split.
-    impl_->merged_grid.setConfiguration(params.voxel_size, true);
-
-    impl_->parts.clear();
-    for (const auto& grid : impl_->tls)
-    {
-        impl_->parts.push_back(&grid);
-    }
-    impl_->merged_grid.mergeFrom(impl_->parts);
-    impl_->merged_grid.sortVoxelPointIndices();
-
-    voxels.reserve(impl_->merged_grid.size());
-
-    impl_->merged_grid.visit_voxels(lambdaVisitVoxel);
-
-#else
-    impl_->filter_grid.clear();
-    impl_->filter_grid.setConfiguration(params.voxel_size, true);
-    impl_->filter_grid.processPointCloud(pc);
-
-    voxels.reserve(impl_->filter_grid.size());
-
-    impl_->filter_grid.visit_voxels(lambdaVisitVoxel);
-
-#endif
-
-    // Canonical voxel order. Hash map traversal order is an implementation
-    // detail, and the resampling below walks this list with a stride, so which
-    // voxels make it to the output would otherwise depend on it. Ordering by
-    // the first input point of each voxel gives the same list for any map type
-    // and any number of threads.
-    std::sort(
-        voxels.begin(), voxels.end(),
-        [](const DataPerVoxel& a, const DataPerVoxel& b) { return a.voxel[0] < b.voxel[0]; });
 
     const size_t nVoxels = voxels.size();
 
@@ -293,14 +232,14 @@ void FilterDecimateAdaptive::filter(mp2p_icp::metric_map_t& inOut) const
 
         for (auto& v : voxels)
         {
-            v.startOffset = static_cast<uint32_t>(rng.drawUniform64bit() % v.voxel.size());
+            v.startOffset = static_cast<uint32_t>(rng.drawUniform64bit() % v.pointCount);
         }
     }
     else if (_.decimate_method == DecimateMethod::RotatingIndex)
     {
         for (auto& v : voxels)
         {
-            v.startOffset = rotatingVoxelOffset(v.indices, v.voxel.size());
+            v.startOffset = rotatingVoxelOffset(numbering.keys()[v.id], v.pointCount);
         }
     }
     else if (usesAverage)
@@ -311,12 +250,12 @@ void FilterDecimateAdaptive::filter(mp2p_icp::metric_map_t& inOut) const
 
         for (auto& v : voxels)
         {
-            const float inv_n = 1.0f / static_cast<float>(v.voxel.size());
+            const float inv_n = 1.0f / static_cast<float>(v.pointCount);
 
             auto mean = mrpt::math::TPoint3Df(0, 0, 0);
-            for (size_t i = 0; i < v.voxel.size(); i++)
+            for (uint32_t i = 0; i < v.pointCount; i++)
             {
-                const auto ptIdx = v.voxel[i];
+                const auto ptIdx = pointOfVoxel(v, i);
                 mean.x += xs[ptIdx];
                 mean.y += ys[ptIdx];
                 mean.z += zs[ptIdx];
@@ -327,9 +266,9 @@ void FilterDecimateAdaptive::filter(mp2p_icp::metric_map_t& inOut) const
             // Also needed for VoxelAverage: the per-point fields (intensity,
             // color, ...) of this point are the ones carried over.
             std::optional<float> minSqrErr;
-            for (size_t i = 0; i < v.voxel.size(); i++)
+            for (uint32_t i = 0; i < v.pointCount; i++)
             {
-                const auto  ptIdx  = v.voxel[i];
+                const auto  ptIdx  = pointOfVoxel(v, i);
                 const float sqrErr = mrpt::square(xs[ptIdx] - mean.x) +
                                      mrpt::square(ys[ptIdx] - mean.y) +
                                      mrpt::square(zs[ptIdx] - mean.z);
@@ -456,11 +395,11 @@ void FilterDecimateAdaptive::filter(mp2p_icp::metric_map_t& inOut) const
                 {
                     // Take successive points out of the voxel, starting at
                     // startOffset (0 unless picking at random):
-                    const auto k = (ith.startOffset + ith.nextIdx++) % ith.voxel.size();
+                    const uint32_t k = (ith.startOffset + ith.nextIdx++) % ith.pointCount;
 
-                    outPc->insertPointFrom(ith.voxel[k], ctx);
+                    outPc->insertPointFrom(pointOfVoxel(ith, k), ctx);
 
-                    if (ith.nextIdx >= ith.voxel.size())
+                    if (ith.nextIdx >= ith.pointCount)
                     {
                         ith.exhausted = true;
                     }

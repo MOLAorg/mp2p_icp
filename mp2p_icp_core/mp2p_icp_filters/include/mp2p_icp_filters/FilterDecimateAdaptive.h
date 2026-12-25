@@ -64,9 +64,8 @@ namespace mp2p_icp_filters
  * road. Set OutputTarget::maximum_voxel_stride to bound that ratio instead,
  * leaving the absolute count as a floor for sparse inputs.
  *
- * When built with TBB the input is binned in parallel, but the resulting
- * per-thread grids are merged by voxel key before sampling, so the output does
- * not depend on the number of threads or on how the work was split.
+ * Voxels are walked in the order in which the input points reach them, so the
+ * output does not depend on any hash table, nor on the number of threads.
  *
  * Not compatible with calling from different threads simultaneously for
  * different input point clouds. Use independent instances for each thread if
@@ -129,7 +128,8 @@ class FilterDecimateAdaptive : public mp2p_icp_filters::FilterBase
          * voxel. See notes on top of this class. */
         DecimateMethod decimate_method = DecimateMethod::FirstPoint;
 
-        /// When TBB is enabled, the grainsize for splitting the input clouds into threads
+        /// Not used any more: binning takes less than splitting it among threads.
+        /// Kept so existing configuration files and code are still valid.
         size_t parallelization_grain_size = 16UL * 1024UL;
     };
 
@@ -141,10 +141,7 @@ class FilterDecimateAdaptive : public mp2p_icp_filters::FilterBase
     void initialize_filter(const mrpt::containers::yaml& c) override;
 
    private:
-    /** The PointCloudToVoxelGrid filter objects.
-     * Hidden inside a PIMP to allow TBB parallel implementation without polluting user headers with
-     * tbb.
-     */
+    /** Buffers of the voxelization, reused between calls. */
     struct Impl;
     mutable mrpt::pimpl<Impl> impl_;
 };
