@@ -23,6 +23,14 @@
 #include <mp2p_icp_filters/FilterBase.h>
 #include <mrpt/system/CTimeLogger.h>
 
+#include <algorithm>
+#include <optional>
+#include <vector>
+
+#if defined(MP2P_HAS_TBB)
+#include <tbb/parallel_for.h>
+#endif
+
 IMPLEMENTS_VIRTUAL_MRPT_OBJECT(FilterBase, mrpt::rtti::CObject, mp2p_icp_filters)
 
 using namespace mp2p_icp_filters;
@@ -42,6 +50,8 @@ void FilterBase::initialize(const mrpt::containers::yaml& cfg_block)
     {
         mrpt::system::COutputLogger::setLoggerName(name);
     }
+
+    MCP_LOAD_OPT(cfg_block, parallel_branch);
 
     // Load the optional enabled flag (default: true).
     // Accepts bool literals (true/false) and string "0"/"1" so that
@@ -68,10 +78,86 @@ void FilterBase::initialize(const mrpt::containers::yaml& cfg_block)
     }
 }
 
+namespace
+{
+void run_filter(
+    const FilterBase& f, mp2p_icp::metric_map_t& inOut,
+    const mrpt::optional_ref<mrpt::system::CTimeLogger>& profiler)
+{
+    // Optional profiler:
+    std::optional<mrpt::system::CTimeLoggerEntry> tle;
+    if (profiler)
+    {
+        tle.emplace(*profiler, f.name.empty() ? f.GetRuntimeClass()->className : f.name.c_str());
+    }
+
+    f.filter(inOut);
+}
+
+/** The filters of one branch, and the map they work on. */
+struct Branch
+{
+    std::string                    name;
+    std::vector<const FilterBase*> filters;
+    mp2p_icp::metric_map_t         map;
+};
+
+void run_branches(
+    std::vector<Branch>& branches, mp2p_icp::metric_map_t& inOut,
+    const mrpt::optional_ref<mrpt::system::CTimeLogger>& profiler)
+{
+    if (branches.empty())
+    {
+        return;
+    }
+
+    // Each branch has its own list of layers, so they can add new ones at once. The layers
+    // themselves are shared, not copied:
+    for (auto& b : branches)
+    {
+        b.map.layers = inOut.layers;
+    }
+
+    const auto runBranch = [&](size_t i)
+    {
+        for (const auto* f : branches[i].filters)
+        {
+            run_filter(*f, branches[i].map, profiler);
+        }
+    };
+
+#if defined(MP2P_HAS_TBB)
+    tbb::parallel_for(size_t{0}, branches.size(), runBranch);
+#else
+    for (size_t i = 0; i < branches.size(); i++)
+    {
+        runBranch(i);
+    }
+#endif
+
+    // Gather the new layers:
+    const auto before = inOut.layers;
+    for (const auto& b : branches)
+    {
+        for (const auto& [name, layer] : b.map.layers)
+        {
+            const auto it = before.find(name);
+            if (it == before.end() || it->second != layer)
+            {
+                inOut.layers[name] = layer;
+            }
+        }
+    }
+    branches.clear();
+}
+}  // namespace
+
 void mp2p_icp_filters::apply_filter_pipeline(
     const FilterPipeline& filters, mp2p_icp::metric_map_t& inOut,
     const mrpt::optional_ref<mrpt::system::CTimeLogger>& profiler)
 {
+    std::vector<Branch> branches;
+
     for (const auto& f : filters)
     {
         ASSERT_(f.get() != nullptr);
@@ -81,23 +167,24 @@ void mp2p_icp_filters::apply_filter_pipeline(
             continue;
         }
 
-        // Optional profiler:
-        std::optional<mrpt::system::CTimeLoggerEntry> tle;
-        if (profiler)
+        if (f->parallel_branch.empty())
         {
-            if (f->name.empty())
-            {
-                tle.emplace(*profiler, f->GetRuntimeClass()->className);
-            }
-            else
-            {
-                tle.emplace(*profiler, f->name);
-            }
+            run_branches(branches, inOut, profiler);
+            run_filter(*f, inOut, profiler);
+            continue;
         }
 
-        // Run filter:
-        f->filter(inOut);
+        auto it = std::find_if(
+            branches.begin(), branches.end(),
+            [&](const Branch& b) { return b.name == f->parallel_branch; });
+        if (it == branches.end())
+        {
+            it       = branches.emplace(branches.end());
+            it->name = f->parallel_branch;
+        }
+        it->filters.push_back(f.get());
     }
+    run_branches(branches, inOut, profiler);
 }
 
 FilterPipeline mp2p_icp_filters::filter_pipeline_from_yaml(
