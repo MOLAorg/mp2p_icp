@@ -37,10 +37,16 @@
 #include <mrpt/version.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <utility>
+#include <vector>
 
 #if defined(MP2P_HAS_TBB)
+#include <tbb/blocked_range.h>
+#include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_for.h>
 #endif
 
@@ -123,44 +129,54 @@ namespace
 {
 #if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
 
-auto findBeforeAfter(const mola::imu::Trajectory& trajectory, const double t)
-    -> std::pair<mola::imu::Trajectory::const_iterator, mola::imu::Trajectory::const_iterator>
+/** The points of a trajectory in one array, for the look-ups below. */
+class FlatTrajectory
 {
-    using Iterator = mola::imu::Trajectory::const_iterator;
+   public:
+    using Node = std::pair<double, const mola::imu::TrajectoryPoint*>;
 
-    // Don't check for "!trajectory.empty()", it's done in the caller.
-
-    Iterator lower = trajectory.lower_bound(t);
-
-    if (lower == trajectory.end())
+    explicit FlatTrajectory(const mola::imu::Trajectory& trajectory)
     {
-        // key is larger than all elements
-        Iterator last = std::prev(trajectory.end());
-        return {last, last};
-    }
-
-    if (lower->first == t)
-    {
-        // Exact match: before = prev, after = next (clamped)
-        Iterator before = (lower == trajectory.begin()) ? lower : std::prev(lower);
-        Iterator after  = std::next(lower);
-        if (after == trajectory.end())
+        nodes_.reserve(trajectory.size());
+        for (const auto& [t, point] : trajectory)
         {
-            after = lower;
+            nodes_.emplace_back(t, &point);
         }
-        return {before, after};
     }
 
-    if (lower == trajectory.begin())
+    /** The points right before and after a time, or the same one twice for times out of the
+     *  trajectory. The latter cannot be empty: it is checked in the caller. */
+    [[nodiscard]] std::pair<const Node*, const Node*> beforeAfter(const double t) const
     {
-        // key is smaller than all elements
-        return {lower, lower};
+        const Node* const begin = nodes_.data();
+        const Node* const end   = begin + nodes_.size();
+        const Node* const lower = std::lower_bound(
+            begin, end, t, [](const Node& n, const double value) { return n.first < value; });
+
+        if (lower == end)
+        {
+            // key is larger than all elements
+            return {end - 1, end - 1};
+        }
+        if (lower->first == t)
+        {
+            // Exact match: before = prev, after = next (clamped)
+            const Node* before = lower == begin ? lower : lower - 1;
+            const Node* after  = lower + 1 == end ? lower : lower + 1;
+            return {before, after};
+        }
+        if (lower == begin)
+        {
+            // key is smaller than all elements
+            return {lower, lower};
+        }
+        // General case: key lies between prev(lower) and lower
+        return {lower - 1, lower};
     }
 
-    // General case: key lies between prev(lower) and lower
-    Iterator before = std::prev(lower);
-    return {before, lower};
-}
+   private:
+    std::vector<Node> nodes_;
+};
 #endif  // MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION
 
 struct CorrectPointsArguments
@@ -177,6 +193,178 @@ struct CorrectPointsArguments
     const mola::imu::Trajectory&           reconstructed_trajectory;
     bool                                   points_already_global;
     const mrpt::math::TPose3D&             global_robot_pose;
+};
+
+/** The motion of the vehicle between t=0 and a point stamp, for each method. */
+template <MotionCompensationMethod method>
+mrpt::poses::CPose3D poseIncrementAt(
+    const float t_point, [[maybe_unused]] const mrpt::math::TTwist3D* constant_twist
+#if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
+    ,
+    [[maybe_unused]] const FlatTrajectory& trajectory
+#endif
+)
+{
+    mrpt::poses::CPose3D pose_increment;
+
+    // Compile-time "switch":
+    if constexpr (method == MotionCompensationMethod::Linear)
+    {
+        // Forward integrate constant twist:
+        const auto v =
+            mrpt::math::TVector3D(constant_twist->vx, constant_twist->vy, constant_twist->vz);
+        const auto w =
+            mrpt::math::TVector3D(constant_twist->wx, constant_twist->wy, constant_twist->wz);
+
+        const mrpt::math::TVector3D v_dt = v * t_point;
+        const mrpt::math::TVector3D w_dt = w * t_point;
+
+        pose_increment = mrpt::poses::CPose3D::FromRotationAndTranslation(
+            // Rotation: From Lie group SO(3) exponential:
+            mrpt::poses::Lie::SO<3>::exp(mrpt::math::CVectorFixedDouble<3>(w_dt)),
+            // Translation: simple constant velocity model:
+            v_dt);
+    }
+#if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
+    else if constexpr (method == MotionCompensationMethod::IMU)
+    {
+        const auto [it0, it1] = trajectory.beforeAfter(t_point);
+
+        const auto   t_prev  = it0->first;
+        const double dt      = t_point - t_prev;
+        const auto&  tp_prev = *it0->second;
+
+        if (std::abs(dt) > 0.1)
+        {
+            thread_local double last_warning = mrpt::Clock::nowDouble();
+            const auto          tNow         = mrpt::Clock::nowDouble();
+            if (tNow - last_warning > 5.0)
+            {
+                last_warning = tNow;
+                fprintf(
+                    stderr,
+                    "[FilterDeskew|WARN]: Excessive time between point stamp and "
+                    "trajectory point (dt=%.03f s)\n",
+                    dt);
+            }
+        }
+
+        // v was already in the t=0 frame of reference:
+        const mrpt::math::TVector3D v_dt = *tp_prev.v * dt;
+        const mrpt::math::TVector3D w_dt = *tp_prev.w_b * dt;
+
+        pose_increment = mrpt::poses::CPose3D::FromRotationAndTranslation(
+            // Rotation: From Lie group SO(3) exponential:
+            tp_prev.pose.getRotationMatrix() *
+                mrpt::poses::Lie::SO<3>::exp(mrpt::math::CVectorFixedDouble<3>(w_dt)),
+            // Translation: simple constant velocity model:
+            tp_prev.pose.translation() + v_dt);
+    }
+    else if constexpr (method == MotionCompensationMethod::IMUt)
+    {
+        const auto [it0, it1] = trajectory.beforeAfter(t_point);
+
+        const auto   t_prev  = it0->first;
+        const double dt      = t_point - t_prev;
+        const auto&  tp_prev = *it0->second;
+        const auto&  tp_next = *it1->second;
+
+        // v was already in the t=0 frame of reference:
+        const mrpt::math::TVector3D v_dt = (*tp_prev.v + *tp_next.v) * dt * 0.5;
+        const mrpt::math::TVector3D w_dt = (*tp_prev.w_b + *tp_next.w_b) * dt * 0.5;
+
+        pose_increment = mrpt::poses::CPose3D::FromRotationAndTranslation(
+            // Rotation: From Lie group SO(3) exponential:
+            tp_prev.pose.getRotationMatrix() *
+                mrpt::poses::Lie::SO<3>::exp(mrpt::math::CVectorFixedDouble<3>(w_dt)),
+            // Translation: simple constant velocity model:
+            tp_prev.pose.translation() + v_dt);
+    }
+    else if constexpr (method == MotionCompensationMethod::IMUh)
+    {
+        const auto [it0, it1] = trajectory.beforeAfter(t_point);
+
+        const auto   t_prev  = it0->first;
+        const double dt      = t_point - t_prev;
+        const double dt2     = dt * dt;
+        const double dt3     = dt2 * dt;
+        const auto&  tp_prev = *it0->second;
+
+        // v was already in the t=0 frame of reference:
+        const mrpt::math::TVector3D delta_t =
+            *tp_prev.v * dt +
+            tp_prev.pose.rotateVector(
+                tp_prev.ac_b.value() * 0.5 * dt2 + tp_prev.j_b * (1.0 / 6.0) * dt3);
+
+        const mrpt::math::TVector3D delta_w = *tp_prev.w_b * dt + tp_prev.alpha_b * 0.5 * dt2;
+
+        pose_increment = mrpt::poses::CPose3D::FromRotationAndTranslation(
+            // Rotation: From Lie group SO(3) exponential:
+            tp_prev.pose.getRotationMatrix() *
+                mrpt::poses::Lie::SO<3>::exp(mrpt::math::CVectorFixedDouble<3>(delta_w)),
+            // Translation: simple constant velocity model:
+            tp_prev.pose.translation() + delta_t);
+    }
+#endif
+    else
+    {
+        // Should never arrive here
+        THROW_EXCEPTION("Unhandled MotionCompensationMethod method (!)");
+    }
+
+    return pose_increment;
+}
+
+/** Remembers the last transforms computed, by point stamp. All the points that a spinning LiDAR
+ *  takes at once share their stamp, but are usually far from each other in the cloud.
+ *
+ *  Stamps are mapped linearly to the slots, so evenly spaced ones do not compete for them. */
+class TransformCache
+{
+   public:
+    struct Transform
+    {
+        std::array<double, 9> R;  //!< by rows
+        std::array<double, 3> t;
+    };
+
+    TransformCache(const float tMin, const float tMax)
+        : stamps_(SLOT_COUNT, std::numeric_limits<float>::quiet_NaN()),  // never equal
+          transforms_(new Transform[SLOT_COUNT]),
+          tMin_(tMin),
+          scale_(tMax > tMin ? static_cast<float>(SLOT_COUNT - 1) / (tMax - tMin) : 0.0f)
+    {
+    }
+
+    template <class COMPUTE>
+    const Transform& get(const float stamp, COMPUTE&& compute)
+    {
+        const float x    = (stamp - tMin_) * scale_;
+        const bool  isIn = x > 0 && x < static_cast<float>(SLOT_COUNT);
+        const auto  slot = isIn ? static_cast<size_t>(x) : 0;
+
+        Transform& tf = transforms_[slot];
+        if (stamps_[slot] != stamp)
+        {
+            const mrpt::poses::CPose3D pose = compute(stamp);
+            const auto&                R    = pose.getRotationMatrix();
+            for (int i = 0; i < 9; i++)
+            {
+                tf.R[static_cast<size_t>(i)] = R(i / 3, i % 3);
+            }
+            tf.t          = {pose.x(), pose.y(), pose.z()};
+            stamps_[slot] = stamp;
+        }
+        return tf;
+    }
+
+   private:
+    static constexpr size_t SLOT_COUNT = 4096;
+
+    std::vector<float>           stamps_;
+    std::unique_ptr<Transform[]> transforms_;  // written before being read
+    float                        tMin_;
+    float                        scale_;
 };
 
 // Optimized templated version for compile-time optimization for each method
@@ -204,186 +392,102 @@ void correctPointsLoop(const CorrectPointsArguments& args)
     // throttled warning instead of throwing, to keep robustness against
     // transient sensor data gaps.
 
-    // Is it worth to first build a cache with unique point stamps to pose corrections?
-    // From initial benchmarking, it seems it doesn't...
-
-#if defined(MP2P_HAS_TBB)
-    tbb::parallel_for(
-        static_cast<size_t>(0), n,
-        [&](size_t i)
-#else
-    for (size_t i = 0; i < n; i++)
-#endif
-        {
-            const auto pt = mrpt::math::TPoint3Df(xs[i], ys[i], zs[i]);
-            if (pt.x == 0 && pt.y == 0 && pt.z == 0)
-            {
-#if defined(MP2P_HAS_TBB)
-                return;
-#else
-            continue;
-#endif
-            }
-
-            mrpt::poses::CPose3D pose_increment;
-
-            // Compile-time "switch":
-            if constexpr (method == MotionCompensationMethod::Linear)
-            {
-                // Forward integrate constant twist:
-                const auto v = mrpt::math::TVector3D(
-                    constant_twist->vx, constant_twist->vy, constant_twist->vz);
-                const auto w = mrpt::math::TVector3D(
-                    constant_twist->wx, constant_twist->wy, constant_twist->wz);
-
-                const mrpt::math::TVector3D v_dt = v * (*Ts)[i];
-                const mrpt::math::TVector3D w_dt = w * (*Ts)[i];
-
-                pose_increment = mrpt::poses::CPose3D::FromRotationAndTranslation(
-                    // Rotation: From Lie group SO(3) exponential:
-                    mrpt::poses::Lie::SO<3>::exp(mrpt::math::CVectorFixedDouble<3>(w_dt)),
-                    // Translation: simple constant velocity model:
-                    v_dt);
-            }
 #if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
-            else if constexpr (method == MotionCompensationMethod::IMU)
-            {
-                const auto t_point    = (*Ts)[i];
-                const auto [it0, it1] = findBeforeAfter(reconstructed_trajectory, t_point);
-
-                const auto   t_prev  = it0->first;
-                const double dt      = t_point - t_prev;
-                const auto&  tp_prev = it0->second;
-
-                if (std::abs(dt) > 0.1)
-                {
-                    thread_local double last_warning = mrpt::Clock::nowDouble();
-                    const auto          tNow         = mrpt::Clock::nowDouble();
-                    if (tNow - last_warning > 5.0)
-                    {
-                        last_warning = tNow;
-                        fprintf(
-                            stderr,
-                            "[FilterDeskew|WARN]: Excessive time between point stamp and "
-                            "trajectory point (dt=%.03f s)\n",
-                            dt);
-                    }
-                }
-
-                // v was already in the t=0 frame of reference:
-                const mrpt::math::TVector3D v_dt = *tp_prev.v * dt;
-                const mrpt::math::TVector3D w_dt = *tp_prev.w_b * dt;
-
-                pose_increment = mrpt::poses::CPose3D::FromRotationAndTranslation(
-                    // Rotation: From Lie group SO(3) exponential:
-                    tp_prev.pose.getRotationMatrix() *
-                        mrpt::poses::Lie::SO<3>::exp(mrpt::math::CVectorFixedDouble<3>(w_dt)),
-                    // Translation: simple constant velocity model:
-                    tp_prev.pose.translation() + v_dt);
-            }
-            else if constexpr (method == MotionCompensationMethod::IMUt)
-            {
-                const auto t_point    = (*Ts)[i];
-                const auto [it0, it1] = findBeforeAfter(reconstructed_trajectory, t_point);
-
-                const auto   t_prev  = it0->first;
-                const double dt      = t_point - t_prev;
-                const auto&  tp_prev = it0->second;
-                const auto&  tp_next = it1->second;
-
-                // v was already in the t=0 frame of reference:
-                const mrpt::math::TVector3D v_dt = (*tp_prev.v + *tp_next.v) * dt * 0.5;
-                const mrpt::math::TVector3D w_dt = (*tp_prev.w_b + *tp_next.w_b) * dt * 0.5;
-
-                pose_increment = mrpt::poses::CPose3D::FromRotationAndTranslation(
-                    // Rotation: From Lie group SO(3) exponential:
-                    tp_prev.pose.getRotationMatrix() *
-                        mrpt::poses::Lie::SO<3>::exp(mrpt::math::CVectorFixedDouble<3>(w_dt)),
-                    // Translation: simple constant velocity model:
-                    tp_prev.pose.translation() + v_dt);
-            }
-            else if constexpr (method == MotionCompensationMethod::IMUh)
-            {
-                const auto t_point    = (*Ts)[i];
-                const auto [it0, it1] = findBeforeAfter(reconstructed_trajectory, t_point);
-
-                const auto   t_prev  = it0->first;
-                const double dt      = t_point - t_prev;
-                const double dt2     = dt * dt;
-                const double dt3     = dt2 * dt;
-                const auto&  tp_prev = it0->second;
-
-                // v was already in the t=0 frame of reference:
-                const mrpt::math::TVector3D delta_t =
-                    *tp_prev.v * dt +
-                    tp_prev.pose.rotateVector(
-                        tp_prev.ac_b.value() * 0.5 * dt2 + tp_prev.j_b * (1.0 / 6.0) * dt3);
-
-                const mrpt::math::TVector3D delta_w =
-                    *tp_prev.w_b * dt + tp_prev.alpha_b * 0.5 * dt2;
-
-                pose_increment = mrpt::poses::CPose3D::FromRotationAndTranslation(
-                    // Rotation: From Lie group SO(3) exponential:
-                    tp_prev.pose.getRotationMatrix() *
-                        mrpt::poses::Lie::SO<3>::exp(mrpt::math::CVectorFixedDouble<3>(delta_w)),
-                    // Translation: simple constant velocity model:
-                    tp_prev.pose.translation() + delta_t);
-            }
+    const FlatTrajectory trajectory(reconstructed_trajectory);
 #endif
-            else
-            {
-                // Should never arrive here
-                THROW_EXCEPTION("Unhandled MotionCompensationMethod method (!)");
-            }
 
-            // Correct point XYZ coordinates.
-            mrpt::math::TPoint3Df corrPt;
+    // What is applied to the local coordinates of the points of a given stamp:
+    const auto transformAt = [&](const float stamp) -> mrpt::poses::CPose3D
+    {
+        const auto increment = poseIncrementAt<method>(
+            stamp, constant_twist
+#if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
+            ,
+            trajectory
+#endif
+        );
+        return points_already_global ? global_robot_pose + increment : increment;
+    };
 
-            if (!points_already_global)
-            {
-                // Simple case: points are local wrt the vehicle:
-                corrPt = pose_increment.composePoint(pt).cast<float>();
-            }
-            else
-            {
-                // Points are already projected into global coordinates.
-                // We must apply the deskew correction to the local point coordinates and project
-                // again:
-                const auto localPt = global_robot_pose.inverseComposePoint(pt.cast<double>());
-                corrPt = (global_robot_pose + pose_increment).composePoint(localPt).cast<float>();
-            }
+    float tMin = std::numeric_limits<float>::max();
+    float tMax = std::numeric_limits<float>::lowest();
+    for (const float t : *Ts)
+    {
+        tMin = std::min(tMin, t);
+        tMax = std::max(tMax, t);
+    }
 
-            if (in_place)
-            {
-                xs[i] = corrPt.x;
-                ys[i] = corrPt.y;
-                zs[i] = corrPt.z;
-            }
-            else
-            {
-                outPc->setPointFast(n0 + i, corrPt.x, corrPt.y, corrPt.z);
-
-                // Copy additional fields using the insertion context:
-                for (auto& [src, dst] : ctxCopyPointFields->double_fields)
-                {
-                    (*dst)[n0 + i] = src ? (*src)[i] : 0.0;
-                }
-                for (auto& [src, dst] : ctxCopyPointFields->uint8_fields)
-                {
-                    (*dst)[n0 + i] = src ? (*src)[i] : uint8_t{0};
-                }
-                for (auto& [src, dst] : ctxCopyPointFields->float_fields)
-                {
-                    (*dst)[n0 + i] = src ? (*src)[i] : 0.0f;
-                }
-                for (auto& [src, dst] : ctxCopyPointFields->uint16_fields)
-                {
-                    (*dst)[n0 + i] = src ? (*src)[i] : uint16_t{0};
-                }
-            }
+    const auto correctPoint = [&](const size_t i, TransformCache& cache)
+    {
+        const auto pt = mrpt::math::TPoint3Df(xs[i], ys[i], zs[i]);
+        if (pt.x == 0 && pt.y == 0 && pt.z == 0)
+        {
+            return;
         }
+
+        // Points already projected into global coordinates must be moved back to
+        // local ones, corrected, and projected again.
+        mrpt::math::TPoint3D l = pt.cast<double>();
+        if (points_already_global)
+        {
+            l = global_robot_pose.inverseComposePoint(l);
+        }
+
+        const auto& [R, t] = cache.get((*Ts)[i], transformAt);
+
+        const auto x = static_cast<float>(R[0] * l.x + R[1] * l.y + R[2] * l.z + t[0]);
+        const auto y = static_cast<float>(R[3] * l.x + R[4] * l.y + R[5] * l.z + t[1]);
+        const auto z = static_cast<float>(R[6] * l.x + R[7] * l.y + R[8] * l.z + t[2]);
+
+        if (in_place)
+        {
+            xs[i] = x;
+            ys[i] = y;
+            zs[i] = z;
+            return;
+        }
+
+        outPc->setPointFast(n0 + i, x, y, z);
+
+        // Copy additional fields using the insertion context:
+        for (auto& [src, dst] : ctxCopyPointFields->double_fields)
+        {
+            (*dst)[n0 + i] = src ? (*src)[i] : 0.0;
+        }
+        for (auto& [src, dst] : ctxCopyPointFields->uint8_fields)
+        {
+            (*dst)[n0 + i] = src ? (*src)[i] : uint8_t{0};
+        }
+        for (auto& [src, dst] : ctxCopyPointFields->float_fields)
+        {
+            (*dst)[n0 + i] = src ? (*src)[i] : 0.0f;
+        }
+        for (auto& [src, dst] : ctxCopyPointFields->uint16_fields)
+        {
+            (*dst)[n0 + i] = src ? (*src)[i] : uint16_t{0};
+        }
+    };
+
 #if defined(MP2P_HAS_TBB)
-    );
+    constexpr size_t GRAIN_SIZE = 4096;
+
+    tbb::enumerable_thread_specific<TransformCache> caches(tMin, tMax);
+    tbb::parallel_for(
+        tbb::blocked_range<size_t>(0, n, GRAIN_SIZE),
+        [&](const tbb::blocked_range<size_t>& r)
+        {
+            auto& cache = caches.local();
+            for (size_t i = r.begin(); i < r.end(); i++)
+            {
+                correctPoint(i, cache);
+            }
+        });
+#else
+    TransformCache cache(tMin, tMax);
+    for (size_t i = 0; i < n; i++)
+    {
+        correctPoint(i, cache);
+    }
 #endif
 }
 
