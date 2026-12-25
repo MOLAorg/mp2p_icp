@@ -26,6 +26,11 @@
 #include <mrpt/math/TPoint3D.h>
 #include <mrpt/version.h>
 
+#include <cstdint>
+#include <vector>
+
+#include "append_points.h"
+
 IMPLEMENTS_MRPT_OBJECT(FilterByRange, mp2p_icp_filters::FilterBase, mp2p_icp_filters)
 
 using namespace mp2p_icp_filters;
@@ -159,16 +164,32 @@ void FilterByRange::filter(mp2p_icp::metric_map_t& inOut) const
         mp2p_icp::warn_on_field_padding_mismatch(pc, *outOutside, *this);
     }
 
+    // Written without branches: whether a point is inside cannot be predicted.
+    std::vector<uint32_t> between(xs.size());
+    std::vector<uint32_t> outside(outOutside ? xs.size() : 0);
+    size_t                nBetween = 0;
+    size_t                nOutside = 0;
     for (size_t i = 0; i < xs.size(); i++)
     {
-        const bool inside   = isInside(i);
-        auto*      targetPc = inside ? outBetween.get() : outOutside.get();
-
-        if (targetPc)
+        const bool inside = isInside(i);
+        between[nBetween] = static_cast<uint32_t>(i);
+        nBetween += inside ? 1 : 0;
+        if (outOutside)
         {
-            const auto& ctx = inside ? ctxBetween : ctxOutside;
-            targetPc->insertPointFrom(i, ctx.value());
+            outside[nOutside] = static_cast<uint32_t>(i);
+            nOutside += inside ? 0 : 1;
         }
+    }
+    between.resize(nBetween);
+    outside.resize(nOutside);
+
+    if (outBetween)
+    {
+        internal::appendPoints(*outBetween, *ctxBetween, between);
+    }
+    if (outOutside)
+    {
+        internal::appendPoints(*outOutside, *ctxOutside, outside);
     }
 
     MRPT_LOG_DEBUG_STREAM(
