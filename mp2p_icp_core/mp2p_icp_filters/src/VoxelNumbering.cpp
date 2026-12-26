@@ -43,11 +43,13 @@ void coordsToIndices(const float* v, std::size_t n, float resolution, int32_t* o
 {
     for (std::size_t i = 0; i < n; i++)
     {
-        const float   q     = v[i] / resolution;
-        const int32_t trunc = static_cast<int32_t>(q);
-        // Unsigned, so out-of-range coordinates wrap instead of overflowing:
-        out[i] = static_cast<int32_t>(
-            static_cast<uint32_t>(trunc) - static_cast<uint32_t>(static_cast<float>(trunc) > q));
+        const float    q       = v[i] / resolution;
+        const int32_t  trunc   = static_cast<int32_t>(q);
+        const uint32_t isAbove = static_cast<uint32_t>(static_cast<float>(trunc) > q);
+        // Coordinates out of range, -infinity among them, stay in the lowest index:
+        const uint32_t isInRange =
+            static_cast<uint32_t>(trunc != std::numeric_limits<int32_t>::min());
+        out[i] = trunc - static_cast<int32_t>(isAbove & isInRange);
     }
 }
 

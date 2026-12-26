@@ -23,6 +23,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <tuple>
 #include <vector>
@@ -167,6 +168,19 @@ int main()
                 }
             }
             check(vn, c, 1.0f, "distant voxels");
+        }
+
+        // Coordinates below the lowest index, among normal ones:
+        {
+            constexpr float INF = std::numeric_limits<float>::infinity();
+
+            Cloud c = randomCloud(300, 5.0f);
+            for (const float v : {-INF, -1e20f, -3e9f, -2147483648.0f, -2147483520.0f})
+            {
+                c.add(v, 1.0f, 1.0f);
+                c.add(1.0f, v, v);
+            }
+            check(vn, c, 1.0f, "below the lowest index");
         }
 
         // A line of voxels, visited back and forth:
