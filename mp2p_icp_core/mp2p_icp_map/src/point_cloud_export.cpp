@@ -136,6 +136,14 @@ struct FieldInfo
     size_t      size   = 0;  // size in bytes for serialization
 };
 
+// Converts to an unsigned integer type, clamping to its range:
+template <typename T>
+T saturate(double v)
+{
+    return static_cast<T>(
+        std::min(static_cast<double>(std::numeric_limits<T>::max()), std::max(0.0, v)));
+}
+
 // WKT2:2019 string for EPSG:4979 (WGS 84 geographic 3D).
 // IMPORTANT: Axis order is longitude-first (ORDER[1]) to match LAS point data
 // layout where X=longitude, Y=latitude, Z=ellipsoidal height. The canonical
@@ -691,7 +699,8 @@ void mp2p_icp::save_point_cloud_to_las(
         else if (fieldName == "intensity")
         {
             hasIntensity = true;
-            if (!setIfFound(info, f_names, fieldName, FieldInfo::FLOAT))
+            if (!setIfFound(info, f_names, fieldName, FieldInfo::FLOAT) &&
+                !setIfFound(info, u32_names, fieldName, FieldInfo::UINT32))
             {
                 std::cerr << "Warning: intensity field not found." << std::endl;
                 continue;
@@ -700,7 +709,8 @@ void mp2p_icp::save_point_cloud_to_las(
         else if (fieldName == "gps_time")
         {
             hasGPSTime = true;
-            if (!setIfFound(info, d_names, fieldName, FieldInfo::DOUBLE))
+            if (!setIfFound(info, d_names, fieldName, FieldInfo::DOUBLE) &&
+                !setIfFound(info, u32_names, fieldName, FieldInfo::UINT32))
             {
                 std::cerr << "Warning: gps_time field not found." << std::endl;
                 continue;
@@ -725,7 +735,8 @@ void mp2p_icp::save_point_cloud_to_las(
         else if (fieldName == "nir")
         {
             hasNIR = true;
-            if (!setIfFound(info, u16_names, fieldName, FieldInfo::UINT16))
+            if (!setIfFound(info, u16_names, fieldName, FieldInfo::UINT16) &&
+                !setIfFound(info, u32_names, fieldName, FieldInfo::UINT32))
             {
                 std::cerr << "Warning: NIR field not found." << std::endl;
                 continue;
@@ -735,7 +746,8 @@ void mp2p_icp::save_point_cloud_to_las(
             fieldName == "classification" || fieldName == "return_number" ||
             fieldName == "number_of_returns" || fieldName == "user_data")
         {
-            if (!setIfFound(info, u8_names, fieldName, FieldInfo::UINT8))
+            if (!setIfFound(info, u8_names, fieldName, FieldInfo::UINT8) &&
+                !setIfFound(info, u32_names, fieldName, FieldInfo::UINT32))
             {
                 std::cerr << "Warning: Field '" << fieldName << "' not found." << std::endl;
                 continue;
@@ -743,7 +755,8 @@ void mp2p_icp::save_point_cloud_to_las(
         }
         else if (fieldName == "scan_angle")
         {
-            if (!setIfFound(info, f_names, fieldName, FieldInfo::FLOAT))
+            if (!setIfFound(info, f_names, fieldName, FieldInfo::FLOAT) &&
+                !setIfFound(info, u32_names, fieldName, FieldInfo::UINT32))
             {
                 std::cerr << "Warning: scan_angle field not found." << std::endl;
                 continue;
@@ -751,7 +764,8 @@ void mp2p_icp::save_point_cloud_to_las(
         }
         else if (fieldName == "point_source_id")
         {
-            if (!setIfFound(info, u16_names, fieldName, FieldInfo::UINT16))
+            if (!setIfFound(info, u16_names, fieldName, FieldInfo::UINT16) &&
+                !setIfFound(info, u32_names, fieldName, FieldInfo::UINT32))
             {
                 std::cerr << "Warning: point_source_id field not found." << std::endl;
                 continue;
@@ -1139,30 +1153,28 @@ void mp2p_icp::save_point_cloud_to_las(
         // Intensity
         if (hasIntensity)
         {
-            const double val = getFieldValue("intensity", i);
-            pt.intensity     = static_cast<uint16_t>(std::min(65535.0, std::max(0.0, val)));
+            pt.intensity = saturate<uint16_t>(getFieldValue("intensity", i));
         }
 
         // Return byte (4 bits each for return number and total returns)
-        const uint8_t return_num = fieldMap.count("return_number")
-                                       ? static_cast<uint8_t>(getFieldValue("return_number", i))
-                                       : 1;
-        const uint8_t num_returns =
-            fieldMap.count("number_of_returns")
-                ? static_cast<uint8_t>(getFieldValue("number_of_returns", i))
-                : 1;
-        pt.return_byte = (return_num & 0x0F) | ((num_returns & 0x0F) << 4);
+        const uint8_t return_num  = fieldMap.count("return_number")
+                                        ? saturate<uint8_t>(getFieldValue("return_number", i))
+                                        : 1;
+        const uint8_t num_returns = fieldMap.count("number_of_returns")
+                                        ? saturate<uint8_t>(getFieldValue("number_of_returns", i))
+                                        : 1;
+        pt.return_byte            = (return_num & 0x0F) | ((num_returns & 0x0F) << 4);
 
         // Classification
         if (fieldMap.count("classification"))
         {
-            pt.classification = static_cast<uint8_t>(getFieldValue("classification", i));
+            pt.classification = saturate<uint8_t>(getFieldValue("classification", i));
         }
 
         // User data
         if (fieldMap.count("user_data"))
         {
-            pt.user_data = static_cast<uint8_t>(getFieldValue("user_data", i));
+            pt.user_data = saturate<uint8_t>(getFieldValue("user_data", i));
         }
 
         // Scan angle (scaled)
@@ -1176,7 +1188,7 @@ void mp2p_icp::save_point_cloud_to_las(
         // Point source ID
         if (fieldMap.count("point_source_id"))
         {
-            pt.point_source_id = static_cast<uint16_t>(getFieldValue("point_source_id", i));
+            pt.point_source_id = saturate<uint16_t>(getFieldValue("point_source_id", i));
         }
 
         // GPS Time
@@ -1201,7 +1213,7 @@ void mp2p_icp::save_point_cloud_to_las(
         // NIR
         if (hasNIR)
         {
-            pt.nir = static_cast<uint16_t>(getFieldValue("nir", i));
+            pt.nir = saturate<uint16_t>(getFieldValue("nir", i));
         }
 
         // Write base point data (38 bytes)

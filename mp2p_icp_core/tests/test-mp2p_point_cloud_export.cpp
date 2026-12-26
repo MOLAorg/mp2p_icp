@@ -228,6 +228,39 @@ void test_las(const std::string& filename)
         ASSERT_EQUAL_(valueAt<uint32_t>(data, o + 11), idOf(i));
     }
 }
+
+// uint32 fields with the name of a standard dimension go into the point records:
+void test_las_standard_names(const std::string& filename)
+{
+    mrpt::maps::CGenericPointsMap pc;
+    for (const auto* name : {"intensity", "classification", "point_source_id", "gps_time"})
+    {
+        pc.registerField_uint32(name);
+    }
+    for (size_t i = 0; i < NUM_POINTS; i++)
+    {
+        // The values of the first point are too large for the standard dimensions:
+        pc.insertPointFast(static_cast<float>(i), 1.0F, 2.0F);
+        pc.insertPointField_uint32("intensity", i == 0 ? 70000U : 1000U + i);
+        pc.insertPointField_uint32("classification", i == 0 ? 256U : 10U + i);
+        pc.insertPointField_uint32("point_source_id", i == 0 ? 65536U : 500U + i);
+        pc.insertPointField_uint32("gps_time", idOf(i));
+    }
+    mp2p_icp::save_point_cloud_to_las(pc, filename);
+
+    const auto       data           = readFile(filename);
+    constexpr size_t POINT_FORMAT_8 = 38;
+    const auto       firstPoint     = valueAt<uint32_t>(data, 96);
+    ASSERT_EQUAL_(data.size(), firstPoint + NUM_POINTS * POINT_FORMAT_8);
+    for (size_t i = 0; i < NUM_POINTS; i++)
+    {
+        const size_t o = firstPoint + i * POINT_FORMAT_8;
+        ASSERT_EQUAL_(valueAt<uint16_t>(data, o + 12), (i == 0 ? 65535U : 1000U + i));
+        ASSERT_EQUAL_(valueAt<uint8_t>(data, o + 16), (i == 0 ? 255U : 10U + i));
+        ASSERT_EQUAL_(valueAt<uint16_t>(data, o + 20), (i == 0 ? 65535U : 500U + i));
+        ASSERT_EQUAL_(valueAt<double>(data, o + 22), static_cast<double>(idOf(i)));
+    }
+}
 }  // namespace
 
 int main()
@@ -240,6 +273,7 @@ int main()
         test_ply(filename, false);
         test_ply(filename, true);
         test_las(filename);
+        test_las_standard_names(filename);
         std::cout << "All tests passed.\n";
     }
     catch (const std::exception& e)

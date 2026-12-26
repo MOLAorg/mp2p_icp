@@ -70,7 +70,8 @@ struct las_export_options_t
      *  the LAS 1.4 point format 8 standard ones (intensity, return_number,
      *  number_of_returns, classification, red, green, blue, nir, gps_time,
      *  scan_angle, user_data, point_source_id) go into the point records,
-     *  the rest as "extra bytes" dimensions. */
+     *  the rest as "extra bytes" dimensions. Values of uint32 fields that do
+     *  not fit in a standard one are clamped. */
     std::vector<std::string> fields;
 
     /** System identifier and generating software in the LAS header (up to 31
