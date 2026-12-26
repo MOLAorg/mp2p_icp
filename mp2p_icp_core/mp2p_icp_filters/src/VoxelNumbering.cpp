@@ -194,8 +194,5 @@ void VoxelNumbering::listPoints(
     {
         offsets[v] = offsets[v - 1];
     }
-    if (!offsets.empty())
-    {
-        offsets[0] = 0;
-    }
+    offsets[0] = 0;
 }
