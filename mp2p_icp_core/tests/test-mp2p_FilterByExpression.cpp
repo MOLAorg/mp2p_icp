@@ -88,16 +88,18 @@ void FilterByExpression_CustomFields()
     pc->registerField_uint16(POINT_FIELD_RING_ID);
     pc->registerField_uint8("SEMANTICS");
     pc->registerField_double("latitude");
+    pc->registerField_uint32("id");
 
     pc->insertPoint(0, 0, 0);
     pc->insertPointField_uint16(POINT_FIELD_RING_ID, 32);
     pc->insertPointField_uint8("SEMANTICS", 12);
     pc->insertPointField_double("latitude", 3.14);
+    pc->insertPointField_uint32("id", 3000000000U);
 
     FilterByExpression     filter;
     mrpt::containers::yaml p;
     p["input_pointcloud_layer"] = "raw";
-    p["expression"]             = "(ring == 32) and (latitude>0)";
+    p["expression"]             = "(ring == 32) and (latitude>0) and (id == 3000000000)";
     p["output_layer_passed"]    = "ring32";
     filter.initialize(p);
 

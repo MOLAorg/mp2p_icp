@@ -94,6 +94,16 @@ bool mp2p_icp::warn_on_field_padding_mismatch(
         },
         "uint8");
 
+    // uint32 fields
+    check(
+        dst.getPointFieldNames_uint32(),
+        [&](const std::string& name) -> bool
+        {
+            const auto* v = src.getPointsBufferRef_uint32_field(name);
+            return v && !v->empty();
+        },
+        "uint32");
+
     return any;
 }
 

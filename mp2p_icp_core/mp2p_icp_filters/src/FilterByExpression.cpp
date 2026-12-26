@@ -57,7 +57,8 @@ void FilterByExpression::update_expression_bindings(const mrpt::maps::CPointsMap
     std::set<std::string> current_fields;
     for (const auto& l :
          {pc.getPointFieldNames_double(), pc.getPointFieldNames_float(),
-          pc.getPointFieldNames_uint16(), pc.getPointFieldNames_uint8()})
+          pc.getPointFieldNames_uint16(), pc.getPointFieldNames_uint8(),
+          pc.getPointFieldNames_uint32()})
     {
         for (const auto& f : l)
         {
@@ -189,6 +190,18 @@ void FilterByExpression::filter(mp2p_icp::metric_map_t& inOut) const
         FieldInterface& fi = active_fields.emplace_back();
         fi.var_target      = &var_values_[fName];
         const auto& vec    = pc.getPointsBufferRef_uint8_field(fName);
+        fi.fetcher         = [vec](size_t i) { return static_cast<double>((*vec)[i]); };
+    }
+    for (const auto& field : pc.getPointFieldNames_uint32())
+    {
+        std::string fName(field);
+        if (var_values_.count(fName) == 0)
+        {
+            continue;
+        }
+        FieldInterface& fi = active_fields.emplace_back();
+        fi.var_target      = &var_values_[fName];
+        const auto& vec    = pc.getPointsBufferRef_uint32_field(fName);
         fi.fetcher         = [vec](size_t i) { return static_cast<double>((*vec)[i]); };
     }
 

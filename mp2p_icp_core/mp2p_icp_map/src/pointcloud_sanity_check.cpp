@@ -86,6 +86,20 @@ bool mp2p_icp::pointcloud_sanity_check(const mrpt::maps::CPointsMap& pc, bool pr
             }
         }
     }
+    for (const auto& field : pc.getPointFieldNames_uint32())
+    {
+        const auto& vec = pc.getPointsBufferRef_uint32_field(field);
+        if (vec && !vec->empty() && vec->size() != n)
+        {
+            ok = false;
+            if (printWarnings)
+            {
+                std::cerr << "[mp2p_icp] CPointsMap WARNING: uint32 field '" << field
+                          << "' has incorrect length=" << vec->size() << " expected=" << n
+                          << std::endl;
+            }
+        }
+    }
 
     return ok;
 }

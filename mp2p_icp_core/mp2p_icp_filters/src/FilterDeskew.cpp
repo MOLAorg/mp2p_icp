@@ -43,6 +43,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -367,8 +368,27 @@ void correctPointsLoop(const CorrectPointsArguments& args)
         tMax = std::max(tMax, t);
     }
 
+    const auto copyFields = [&](const size_t i, const auto& fields)
+    {
+        for (const auto& f : fields)
+        {
+            auto& dst = (*f.dst_buf)[n0 + i];
+            dst       = f.src_buf ? (*f.src_buf)[i] : std::decay_t<decltype(dst)>(0);
+        }
+    };
+
     const auto correctPoint = [&](const size_t i, TransformCache& cache)
     {
+        if (!in_place)
+        {
+            // Also for points at the origin, whose coordinates are left as they are:
+            copyFields(i, ctxCopyPointFields->float_fields);
+            copyFields(i, ctxCopyPointFields->double_fields);
+            copyFields(i, ctxCopyPointFields->uint16_fields);
+            copyFields(i, ctxCopyPointFields->uint8_fields);
+            copyFields(i, ctxCopyPointFields->uint32_fields);
+        }
+
         const auto pt = mrpt::math::TPoint3Df(xs[i], ys[i], zs[i]);
         if (pt.x == 0 && pt.y == 0 && pt.z == 0)
         {
@@ -398,24 +418,6 @@ void correctPointsLoop(const CorrectPointsArguments& args)
         }
 
         outPc->setPointFast(n0 + i, x, y, z);
-
-        // Copy additional fields using the insertion context:
-        for (auto& [src, dst] : ctxCopyPointFields->double_fields)
-        {
-            (*dst)[n0 + i] = src ? (*src)[i] : 0.0;
-        }
-        for (auto& [src, dst] : ctxCopyPointFields->uint8_fields)
-        {
-            (*dst)[n0 + i] = src ? (*src)[i] : uint8_t{0};
-        }
-        for (auto& [src, dst] : ctxCopyPointFields->float_fields)
-        {
-            (*dst)[n0 + i] = src ? (*src)[i] : 0.0f;
-        }
-        for (auto& [src, dst] : ctxCopyPointFields->uint16_fields)
-        {
-            (*dst)[n0 + i] = src ? (*src)[i] : uint16_t{0};
-        }
     };
 
 #if defined(MP2P_HAS_TBB)
