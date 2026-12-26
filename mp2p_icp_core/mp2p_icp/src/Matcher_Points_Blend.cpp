@@ -203,6 +203,11 @@ void Matcher_Points_Blend::implMatchOneLayer(
             return;  // skip, already paired.
         }
 
+        if (!tl.isFinite(i))
+        {
+            return;
+        }
+
         const float lx = tl.x_locals[i], ly = tl.y_locals[i], lz = tl.z_locals[i];
 
         const float localNormSqr = mrpt::square(lx) + mrpt::square(ly) + mrpt::square(lz);
