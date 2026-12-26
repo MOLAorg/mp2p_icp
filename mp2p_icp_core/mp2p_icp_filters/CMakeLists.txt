@@ -72,6 +72,7 @@ set(LIB_SRCS
   src/plane_segmentation.cpp
   src/simplemap_partition.cpp
   src/sm2mm.cpp
+  src/VoxelNumbering.cpp
   #
   src/register.cpp # This must be last
 )
