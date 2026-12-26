@@ -61,15 +61,19 @@ void PointCloudToVoxelGridAverage::processPointCloud(
 
     const std::size_t nPts = xs.size();
 
-    // Emptied first, so that a failure below leaves an empty grid:
-    auto& voxels = impl_->voxels;
-    voxels.clear();
+    auto& voxels        = impl_->voxels;
+    auto& closestSqrErr = impl_->closestSqrErr;
 
+    // All memory is allocated before writing any voxel, so that a failure leaves an empty grid:
+    voxels.clear();
     impl_->numbering.run(xs.data(), ys.data(), zs.data(), nPts, resolution_);
+    closestSqrErr.assign(
+        findClosestToAverage ? impl_->numbering.size() : 0, std::numeric_limits<float>::max());
+    voxels.assign(impl_->numbering.size(), voxel_t());
+
     const auto& voxelOfPoint = impl_->numbering.voxelOfPoint();
 
     // 1st pass: the average of each voxel.
-    voxels.assign(impl_->numbering.size(), voxel_t());
     for (std::size_t i = 0; i < nPts; i++)
     {
         auto& sum = voxels[voxelOfPoint[i]].average;
@@ -89,11 +93,10 @@ void PointCloudToVoxelGridAverage::processPointCloud(
     }
 
     // 2nd pass: the point closest to its voxel average.
-    impl_->closestSqrErr.assign(voxels.size(), std::numeric_limits<float>::max());
     for (std::size_t i = 0; i < nPts; i++)
     {
         auto& voxel  = voxels[voxelOfPoint[i]];
-        auto& minErr = impl_->closestSqrErr[voxelOfPoint[i]];
+        auto& minErr = closestSqrErr[voxelOfPoint[i]];
 
         const float sqrErr = mrpt::square(xs[i] - voxel.average.x) +
                              mrpt::square(ys[i] - voxel.average.y) +
