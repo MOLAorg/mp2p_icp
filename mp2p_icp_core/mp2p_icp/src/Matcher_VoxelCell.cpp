@@ -255,6 +255,16 @@ void Matcher_VoxelCell::collect_scan_entities(
             e.hasCov = true;
         }
     }
+
+    // The points that are not finite cannot be paired:
+    entities.erase(
+        std::remove_if(
+            entities.begin(), entities.end(),
+            [](const ScanEntity& e) {
+                return !std::isfinite(e.local.x) || !std::isfinite(e.local.y) ||
+                       !std::isfinite(e.local.z);
+            }),
+        entities.end());
 }
 
 void Matcher_VoxelCell::pair_entities(

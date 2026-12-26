@@ -60,7 +60,7 @@ void Matcher_Point2Line::implMatchOneLayer(
     const mrpt::maps::NearestNeighborsCapable& nnGlobal =
         *mp2p_icp::MapToNN(pcGlobalMap, true /*throw if cannot convert*/);
 
-    out.potential_pairings += pcLocal.size();
+    out.potential_pairings += countFinitePoints(pcLocal);
 
     // Empty maps?  Nothing to do
     if (pcGlobalMap.isEmpty() || pcLocal.empty())

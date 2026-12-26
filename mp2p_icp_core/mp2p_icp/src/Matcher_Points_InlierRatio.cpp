@@ -52,7 +52,7 @@ void Matcher_Points_InlierRatio::implMatchOneLayer(
     const mrpt::maps::NearestNeighborsCapable& nnGlobal =
         *mp2p_icp::MapToNN(pcGlobalMap, true /*throw if cannot convert*/);
 
-    out.potential_pairings += pcLocal.size();
+    out.potential_pairings += countFinitePoints(pcLocal);
 
     // Empty maps?  Nothing to do
     if (pcGlobalMap.isEmpty() || pcLocal.empty())
@@ -123,7 +123,6 @@ void Matcher_Points_InlierRatio::implMatchOneLayer(
     // Now, keep the fraction of potential pairings according to the parameter
     // "ratio":
     const size_t nTotal = sortedPairings.size();
-    ASSERT_(nTotal > 0);
 
     const auto nKeep = mrpt::round(double(nTotal) * inliersRatio);
 

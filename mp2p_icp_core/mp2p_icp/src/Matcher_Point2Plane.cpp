@@ -51,7 +51,7 @@ void Matcher_Point2Plane::implMatchOneLayer(
     const mp2p_icp::NearestPlaneCapable& nnGlobal =
         *mp2p_icp::MapToNP(pcGlobalMap, true /*throw if cannot convert*/);
 
-    out.potential_pairings += pcLocal.size();
+    out.potential_pairings += countFinitePoints(pcLocal);
 
     // Empty maps?  Nothing to do
     if (pcGlobalMap.isEmpty() || pcLocal.empty())
