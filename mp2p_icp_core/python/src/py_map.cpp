@@ -484,6 +484,13 @@ void init_map(py::module_& m)
     // ---------------------------------------------------------------------
     // Render parameters
     // ---------------------------------------------------------------------
+
+// GCC false positive in the pybind11 property accessors, when inlined here:
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wuninitialized"
+#endif
+
     py::class_<mp2p_icp::color_mode_t>(
         m, "ColorMode", "Point cloud coloring mode, for RenderParamsPointLayer.colorMode")
         .def(py::init<>(), "Default constructor.")
@@ -579,6 +586,10 @@ void init_map(py::module_& m)
         .def_readwrite("planes", &mp2p_icp::render_params_t::planes, "RenderParamsPlanes")
         .def_readwrite("lines", &mp2p_icp::render_params_t::lines, "RenderParamsLines")
         .def_readwrite("points", &mp2p_icp::render_params_t::points, "RenderParamsPoints");
+
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
     // ---------------------------------------------------------------------
     // metric_map_t
