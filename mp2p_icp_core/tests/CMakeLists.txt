@@ -183,6 +183,11 @@ if (TBB_FOUND AND MP2PICP_USE_TBB)
   target_link_libraries(test-mp2p_plane_segmentation TBB::tbb)
 endif()
 mp2p_add_test(mp2p_generator_view_vector EXTRA_LIBS mp2p_icp_filters)
+if(NOT MSVC)
+  # The expected values are rounded as those of the library:
+  set_property(SOURCE test-mp2p_generator_view_vector.cpp
+    APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
+endif()
 mp2p_add_test(sm2mm_georef EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(sm2mm_imu_obs EXTRA_LIBS mp2p_icp_filters)
 

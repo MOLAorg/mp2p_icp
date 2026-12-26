@@ -227,6 +227,44 @@ generators:
     std::cout << "test_view_vector_non_generic_map: ✅\n";
 }
 
+// -----------------------------------------------------------------------
+// Test 6: the result is the same, to the last bit, in all processors
+// -----------------------------------------------------------------------
+void test_view_vector_exact_rounding()
+{
+    const auto generators = makeGeneratorSet(true);
+
+    // Not a multiple of the length of any vector register:
+    constexpr size_t numPoints = 1003;
+    auto             pts       = mrpt::maps::CGenericPointsMap::Create();
+    for (size_t i = 0; i < numPoints; i++)
+    {
+        const auto k = static_cast<float>(i);
+        pts->insertPoint(0.37f * k - 100.0f, 0.11f * k + 0.3f, 3.0f - 0.013f * k);
+    }
+
+    const auto  map      = mp2p_icp_filters::apply_generators(generators, *makeObs(pts));
+    const auto  outLayer = map.layer<mrpt::maps::CGenericPointsMap>("raw");
+    const auto& vxs      = *outLayer->getPointsBufferRef_float_field("view_x");
+    const auto& vys      = *outLayer->getPointsBufferRef_float_field("view_y");
+    const auto& vzs      = *outLayer->getPointsBufferRef_float_field("view_z");
+    ASSERT_EQUAL_(vxs.size(), numPoints);
+
+    for (size_t i = 0; i < numPoints; i++)
+    {
+        const float dx = 0.0f - pts->getPointsBufferRef_x()[i];
+        const float dy = 0.0f - pts->getPointsBufferRef_y()[i];
+        const float dz = 0.0f - pts->getPointsBufferRef_z()[i];
+
+        const float invNorm = 1.0f / std::sqrt(dx * dx + dy * dy + dz * dz);
+        ASSERT_EQUAL_(vxs[i], dx * invNorm);
+        ASSERT_EQUAL_(vys[i], dy * invNorm);
+        ASSERT_EQUAL_(vzs[i], dz * invNorm);
+    }
+
+    std::cout << "test_view_vector_exact_rounding: ✅\n";
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
@@ -259,6 +297,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
             test_view_vector_with_sensor_pose();
             test_view_vector_disabled();
             test_view_vector_non_generic_map();
+            test_view_vector_exact_rounding();
         }
 
         return 0;
