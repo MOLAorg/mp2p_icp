@@ -92,7 +92,8 @@ tilted or bent map is easy to spot (sloping floors, doubled or thick layers).
 - **Reference heights** draws thin horizontal lines at the given heights, e.g. ``0, 2.9, 5.8``.
 - Hovering the image shows the coordinates under the mouse and the number of points in that cell.
   The mouse wheel zooms, dragging pans and a double click fits the image to the window.
-- **Save PNG...** saves the image with one pixel per cell (without the reference lines).
+- **Save PNG...** saves the image with one pixel per cell (without the reference lines). To make
+  these images from a script, see :ref:`mm-render <mm-render_density>`.
 
 Each cell is shaded as ``1 - min(1, log(1 + n) / P)^0.8``, with ``n`` its number of points and
 ``P`` the 99.5th percentile of ``log(1 + n)`` over the non-empty cells: white is empty, darker is

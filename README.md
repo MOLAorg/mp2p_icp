@@ -68,7 +68,7 @@ The full repository also includes these applications (see [mp2p_icp_core/apps/](
 ### Visualization Tools
  * **[mm-viewer](https://docs.mola-slam.org/latest/app_mm-viewer.html)**: GUI application to visualize metric map (`.mm`) files. Supports loading additional 3D scenes and trajectory files in TUM format, and shows 2D point density projections (top and side views).
  
- * **[mm-render](https://docs.mola-slam.org/latest/app_mm-render.html)**: Renders metric map layers into an image file, off-screen (no GUI) and with a configurable camera. Useful for scripted generation of figures.
+ * **[mm-render](https://docs.mola-slam.org/latest/app_mm-render.html)**: Renders metric map layers into an image file, off-screen (no GUI): a 3D view with a configurable camera, or a 2D projection of the point density (top and side views). Useful for scripted generation of figures.
  
  * **[icp-log-viewer](https://docs.mola-slam.org/latest/app_icp-log-viewer.html)**: Interactive GUI for debugging ICP pipelines. Visualizes ICP log files (`.icplog`) with autoplay mode and detailed inspection of registration results. Essential for understanding and optimizing ICP algorithm performance.
 

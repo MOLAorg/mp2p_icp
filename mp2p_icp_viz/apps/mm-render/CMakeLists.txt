@@ -11,4 +11,5 @@ mola_add_executable(
     mola::mp2p_icp_map
     CLI11::CLI11
     mrpt::mrpt_opengl
+    density_projection
   )

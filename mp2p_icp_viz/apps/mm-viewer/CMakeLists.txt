@@ -10,7 +10,6 @@ mola_add_executable(
   SOURCES
     main.cpp
     CameraTravelling.cpp
-    DensityProjection.cpp
     DensityView.cpp
   LINK_LIBRARIES
     mola::mp2p_icp
@@ -19,5 +18,6 @@ mola_add_executable(
     mrpt::mrpt_imgui
     mrpt::mrpt_opengl
     Threads::Threads
+    density_projection
     imgui_app_common
   )

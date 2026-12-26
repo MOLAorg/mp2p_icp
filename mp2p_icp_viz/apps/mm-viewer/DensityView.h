@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include <density_projection/DensityProjection.h>
 #include <imgui.h>
 #include <imgui_app_common/AsyncTask.h>
 #include <imgui_app_common/SimpleFileDialog.h>
@@ -22,10 +23,13 @@
 #include <string>
 #include <vector>
 
-#include "DensityProjection.h"
-
 namespace mm_viewer
 {
+using mp2p_icp_viz::computeDensityProjection;
+using mp2p_icp_viz::DensityPlane;
+using mp2p_icp_viz::DensityProjection;
+using mp2p_icp_viz::DensityProjectionParams;
+
 /** What DensityView::render() needs from the viewer, each frame. */
 struct DensityViewInput
 {
