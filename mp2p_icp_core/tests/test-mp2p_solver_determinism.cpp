@@ -14,14 +14,16 @@
 
 /**
  * @file   test-mp2p_solver_determinism.cpp
- * @brief  optimal_tf_gauss_newton() must not depend on the number of TBB workers
+ * @brief  optimal_tf_gauss_newton() and covariance() must not depend on the number of TBB workers
  * @author Jose Luis Blanco Claraco
  * @date   Sep 22, 2026
  */
 
+#include <mp2p_icp/covariance.h>
 #include <mp2p_icp/optimal_tf_gauss_newton.h>
 #include <mrpt/core/exceptions.h>
 
+#include <Eigen/Dense>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -155,19 +157,79 @@ void expect_bit_identical(
         THROW_EXCEPTION("The solver result depends on the thread scheduling.");
     }
 }
+
+/** The covariance of the registration by the method that needs the shape of each pairing, with and
+ *  without a limit for its size. */
+std::vector<mrpt::math::CMatrixDouble66> covariances(const mp2p_icp::Pairings& p)
+{
+    const auto pose = mrpt::poses::CPose3D::FromXYZYawPitchRoll(0.1, -0.2, 0.3, 0.4, -0.1, 0.2);
+
+    std::vector<mrpt::math::CMatrixDouble66> ret;
+    for (const double maxSigma : {0.0, 1.0})
+    {
+        mp2p_icp::CovarianceParameters par;
+        par.method         = mp2p_icp::CovarianceParameters::Method::Censi3D;
+        par.max_pair_sigma = maxSigma;
+        ret.push_back(mp2p_icp::covariance(p, pose, par));
+    }
+    return ret;
+}
+
+/** Cov-to-cov pairings with information matrices of any orientation. */
+mp2p_icp::Pairings build_tilted_cov2cov_pairings()
+{
+    std::mt19937                          rng(4321);
+    std::uniform_real_distribution<float> coord(-30.0f, 30.0f);
+    std::uniform_real_distribution<float> entry(-3.0f, 3.0f);
+
+    mp2p_icp::Pairings p;
+    for (size_t i = 0; i < 5000; i++)
+    {
+        auto& pp  = p.paired_cov2cov.emplace_back();
+        pp.global = {coord(rng), coord(rng), coord(rng)};
+        pp.local  = pp.global;
+
+        Eigen::Matrix3f A;
+        for (int k = 0; k < 9; k++)
+        {
+            A(k / 3, k % 3) = entry(rng);
+        }
+        pp.cov_inv = mrpt::math::CMatrixFloat33(
+            Eigen::Matrix3f(A * A.transpose() + 0.1f * Eigen::Matrix3f::Identity()));
+    }
+    return p;
+}
+
+void expect_identical(
+    const std::vector<mrpt::math::CMatrixDouble66>& a,
+    const std::vector<mrpt::math::CMatrixDouble66>& b, const std::string& context)
+{
+    ASSERT_EQUAL_(a.size(), b.size());
+    for (size_t m = 0; m < a.size(); m++)
+    {
+        for (int i = 0; i < 36; i++)
+        {
+            ASSERTMSG_(
+                bits_of(a[m](i / 6, i % 6)) == bits_of(b[m](i / 6, i % 6)),
+                "The covariance depends on the thread scheduling, " + context);
+        }
+    }
+}
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 {
     try
     {
-        const auto pairings = build_pairings();
+        const auto pairings       = build_pairings();
+        const auto tiltedPairings = build_tilted_cov2cov_pairings();
 
 #if defined(MP2P_HAS_TBB)
         // Worker counts that partition the same range differently:
         const std::vector<size_t> threadCounts = {1, 2, 3, 4, 8};
 
-        std::optional<mp2p_icp::OptimalTF_Result> reference;
+        std::optional<mp2p_icp::OptimalTF_Result>               reference;
+        std::optional<std::vector<mrpt::math::CMatrixDouble66>> referenceCovs;
 
         for (const size_t nThreads : threadCounts)
         {
@@ -177,18 +239,20 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
             // can still partition differently from one run to the next.
             for (int rep = 0; rep < 2; rep++)
             {
-                const auto r = solve(pairings);
+                const auto r    = solve(pairings);
+                const auto covs = covariances(tiltedPairings);
 
                 if (!reference)
                 {
-                    reference = r;
+                    reference     = r;
+                    referenceCovs = covs;
                     continue;
                 }
 
-                expect_bit_identical(
-                    *reference, r,
-                    "with " + std::to_string(nThreads) + " worker(s), repetition " +
-                        std::to_string(rep));
+                const auto context = "with " + std::to_string(nThreads) +
+                                     " worker(s), repetition " + std::to_string(rep);
+                expect_bit_identical(*reference, r, context);
+                expect_identical(*referenceCovs, covs, context);
             }
         }
 #else
@@ -197,6 +261,9 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         const auto r1 = solve(pairings);
         const auto r2 = solve(pairings);
         expect_bit_identical(r1, r2, "sequential build, second run");
+        expect_identical(
+            covariances(tiltedPairings), covariances(tiltedPairings),
+            "sequential build, second run");
 #endif
 
         std::cout << "Test passed." << std::endl;
