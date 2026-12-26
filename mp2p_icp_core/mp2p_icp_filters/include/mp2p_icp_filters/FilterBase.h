@@ -98,10 +98,11 @@ class FilterBase : public mrpt::rtti::CObject,  // RTTI support
     /** Name of the parallel branch of the pipeline this filter belongs to. Empty (default): none.
      *
      *  In a run of consecutive filters with a branch, those of the same branch run in their order,
-     *  and the different branches run at once. A branch only sees the layers that existed before
-     * the run plus its own ones, and it may create layers, or replace its own, but not modify or
-     *  remove those it shares with others. The result is then the one of running the filters one
-     *  after another.
+     *  and the different branches run at once. A branch sees the map as it was before the run, plus
+     *  the layers it creates. It must not modify the contents of the layers it shares with the
+     *  other branches. Removing one of them, changing the lines or planes of the map, or two
+     *  branches creating the same layer, throw an exception. The result is then the one of running
+     *  the filters one after another.
      *
      *  Loaded from the `parallel_branch` key in the YAML params block.
      */

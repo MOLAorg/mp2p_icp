@@ -29,6 +29,7 @@
 
 #if defined(MP2P_HAS_TBB)
 #include <tbb/parallel_for.h>
+#include <tbb/task_arena.h>
 #endif
 
 IMPLEMENTS_VIRTUAL_MRPT_OBJECT(FilterBase, mrpt::rtti::CObject, mp2p_icp_filters)
@@ -102,6 +103,38 @@ struct Branch
     mp2p_icp::metric_map_t         map;
 };
 
+/** Adds the new layers of a branch to the output map. What a branch is not allowed to do, and can
+ *  be told, is an error: it would be lost, or depend on the order. */
+void gather_branch(
+    const Branch& b, const mp2p_icp::metric_map_t& before, mp2p_icp::metric_map_t& inOut)
+{
+    for (const auto& [name, layer] : before.layers)
+    {
+        ASSERTMSG_(
+            b.map.layers.count(name) != 0, "A filter of the parallel branch '" + b.name +
+                                               "' removed the layer '" + name +
+                                               "', which other branches may use");
+    }
+    ASSERTMSG_(
+        b.map.lines.size() == before.lines.size() && b.map.planes.size() == before.planes.size(),
+        "A filter of the parallel branch '" + b.name +
+            "' changed the lines or planes of the map: only layers can be created in a branch");
+
+    for (const auto& [name, layer] : b.map.layers)
+    {
+        const auto it = before.layers.find(name);
+        if (it != before.layers.end() && it->second == layer)
+        {
+            continue;  // Not a new one
+        }
+        const auto itOut      = inOut.layers.find(name);
+        const bool isOldValue = itOut == inOut.layers.end() ||
+                                (it != before.layers.end() && itOut->second == it->second);
+        ASSERTMSG_(isOldValue, "Two parallel branches create the same layer: '" + name + "'");
+        inOut.layers[name] = layer;
+    }
+}
+
 void run_branches(
     std::vector<Branch>& branches, mp2p_icp::metric_map_t& inOut,
     const mrpt::optional_ref<mrpt::system::CTimeLogger>& profiler)
@@ -113,9 +146,10 @@ void run_branches(
 
     // Each branch has its own list of layers, so they can add new ones at once. The layers
     // themselves are shared, not copied:
+    const mp2p_icp::metric_map_t before = inOut;
     for (auto& b : branches)
     {
-        b.map.layers = inOut.layers;
+        b.map = before;
     }
 
     const auto runBranch = [&](size_t i)
@@ -127,7 +161,11 @@ void run_branches(
     };
 
 #if defined(MP2P_HAS_TBB)
-    tbb::parallel_for(size_t{0}, branches.size(), runBranch);
+    // Isolated: a thread that waits for a loop inside a filter must not start another branch
+    // meanwhile, in the middle of that filter.
+    tbb::parallel_for(
+        size_t{0}, branches.size(),
+        [&](size_t i) { tbb::this_task_arena::isolate([&] { runBranch(i); }); });
 #else
     for (size_t i = 0; i < branches.size(); i++)
     {
@@ -135,18 +173,9 @@ void run_branches(
     }
 #endif
 
-    // Gather the new layers:
-    const auto before = inOut.layers;
     for (const auto& b : branches)
     {
-        for (const auto& [name, layer] : b.map.layers)
-        {
-            const auto it = before.find(name);
-            if (it == before.end() || it->second != layer)
-            {
-                inOut.layers[name] = layer;
-            }
-        }
+        gather_branch(b, before, inOut);
     }
     branches.clear();
 }
