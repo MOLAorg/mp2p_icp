@@ -37,19 +37,18 @@ constexpr std::size_t BLOCK_SIZE = 256;
 /// Points between a slot being prefetched and being read:
 constexpr std::size_t PREFETCH_DISTANCE = 12;
 
-/** floor(v/resolution) as an integer. Written without branches or library calls, so compilers
- *  vectorize it with the baseline instructions of each architecture. */
+/** floor(v/resolution) as an integer, or the lowest one if it is not finite or does not fit.
+ *  Written without branches or library calls, so compilers vectorize it with the baseline
+ *  instructions of each architecture. */
 void coordsToIndices(const float* v, std::size_t n, float resolution, int32_t* out)
 {
+    constexpr float LOWEST = -2147483648.0f;
     for (std::size_t i = 0; i < n; i++)
     {
-        const float    q       = v[i] / resolution;
-        const int32_t  trunc   = static_cast<int32_t>(q);
-        const uint32_t isAbove = static_cast<uint32_t>(static_cast<float>(trunc) > q);
-        // Coordinates out of range, -infinity among them, stay in the lowest index:
-        const uint32_t isInRange =
-            static_cast<uint32_t>(trunc != std::numeric_limits<int32_t>::min());
-        out[i] = trunc - static_cast<int32_t>(isAbove & isInRange);
+        const float   q     = v[i] / resolution;
+        const float   valid = (q > LOWEST && q < -LOWEST) ? q : LOWEST;
+        const int32_t trunc = static_cast<int32_t>(valid);
+        out[i]              = trunc - static_cast<int32_t>(static_cast<float>(trunc) > valid);
     }
 }
 
