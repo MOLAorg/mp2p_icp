@@ -14,11 +14,13 @@
 
 /**
  * @file   mm-render/main.cpp
- * @brief  CLI tool to render metric map layers into an image file, off-screen
+ * @brief  CLI tool to render metric map layers into an image file, off-screen: a 3D view, or a
+ *         2D projection of the point density
  * @author Jose Luis Blanco Claraco
  * @date   Nov 5, 2026
  */
 
+#include <density_projection/DensityProjection.h>
 #include <mp2p_icp/metricmap.h>
 #include <mrpt/img/CImage.h>
 #include <mrpt/maps/CVoxelMap.h>
@@ -33,6 +35,7 @@
 #include <CLI/CLI.hpp>
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -48,9 +51,9 @@ std::string              argMapFile;
 std::string              argOutput;
 std::vector<std::string> argLayers;
 std::string              arg_plugins;
-unsigned int             argWidth     = 1920;
-unsigned int             argHeight    = 1080;
-double                   argAzimuth   = -45.0;
+unsigned int             argWidth  = 1920;
+unsigned int             argHeight = 1080;
+std::optional<double>    argAzimuth;
 double                   argElevation = 35.0;
 std::optional<double>    argDistance;
 std::vector<double>      argTarget;
@@ -64,6 +67,17 @@ bool                     argSSAO          = false;
 // mm-viewer's default: most points of a map are near the ground, so cutting
 // more would saturate everything above the walls.
 float argColormapOutliers = 0.005f;
+
+// Point density projections, instead of a 3D view:
+std::string         argDensity;
+double              argCell         = 0.02;
+double              argExaggeration = 1.0;
+std::vector<double> argZRange;
+std::vector<double> argSection;
+std::vector<double> argHRange;
+std::vector<double> argVRange;
+
+constexpr double kDefaultCameraAzimuth = -45.0;
 
 const std::map<std::string, mrpt::img::TColormap> kColormaps = {
     {"jet", mrpt::img::cmJET},
@@ -139,6 +153,91 @@ mrpt::viz::CSetOfObjects::Ptr render_layer(const mrpt::maps::CMetricMap::Ptr& la
     return glObj;
 }
 
+std::optional<std::pair<double, double>> to_range(
+    const std::vector<double>& v, const std::string& name)
+{
+    if (v.empty())
+    {
+        return {};
+    }
+    if (!(v.at(0) < v.at(1)))
+    {
+        throw std::invalid_argument("Invalid " + name + ": the minimum must be below the maximum");
+    }
+    return std::make_pair(v.at(0), v.at(1));
+}
+
+void save_image(const mrpt::img::CImage& img)
+{
+    if (!img.saveToFile(argOutput))
+    {
+        throw std::runtime_error("Error writing image file: " + argOutput);
+    }
+    std::cout << "[mm-render] Saved " << img.getWidth() << "x" << img.getHeight() << " image to: '"
+              << argOutput << "'" << std::endl;
+}
+
+void render_density(const mp2p_icp::metric_map_t& mm, const std::vector<std::string>& layers)
+{
+    mp2p_icp_viz::DensityProjectionParams p;
+    p.plane =
+        argDensity == "top" ? mp2p_icp_viz::DensityPlane::Top : mp2p_icp_viz::DensityPlane::Side;
+
+    p.azimuthDeg           = argAzimuth.value_or(0.0);
+    p.cellSize             = argCell;
+    p.verticalExaggeration = argExaggeration;
+    p.zRange               = to_range(argZRange, "--z-range");
+    p.hRange               = to_range(argHRange, "--h-range");
+    p.vRange               = to_range(argVRange, "--v-range");
+    const bool sideOnly    = !argSection.empty() || argExaggeration != 1.0;
+    if (sideOnly && p.plane == mp2p_icp_viz::DensityPlane::Top)
+    {
+        throw std::invalid_argument("--section and --vertical-exaggeration need --density side");
+    }
+    if (!argSection.empty())
+    {
+        const double depth     = argSection.at(0);
+        const double thickness = argSection.at(1);
+        if (!(thickness > 0))
+        {
+            throw std::invalid_argument("Invalid --section: the thickness must be positive");
+        }
+        p.depthRange.emplace(depth - 0.5 * thickness, depth + 0.5 * thickness);
+    }
+
+    std::vector<const mrpt::maps::CPointsMap*> clouds;
+    for (const auto& name : layers)
+    {
+        const auto* pc = mp2p_icp::MapToPointsMapView(*mm.layers.at(name));
+        if (!pc)
+        {
+            std::cout << "[mm-render] Skipping layer without points: '" << name << "'\n";
+            continue;
+        }
+        clouds.push_back(pc);
+    }
+
+    const auto r = mp2p_icp_viz::computeDensityProjection(clouds, p);
+    if (r.numPoints == 0)
+    {
+        throw std::runtime_error("No points to draw in the given layers and ranges");
+    }
+    if (r.cellH > argCell * 1.001)
+    {
+        std::cout << "[mm-render] Cells enlarged to keep the image within its maximum size\n";
+    }
+
+    // What is needed to draw axes or a scale bar on the image. Enough digits for large coordinates
+    // (e.g. of a map in UTM) and for small pixels:
+    std::cout << std::setprecision(10);
+    std::cout << "[mm-render] Points: " << r.numPoints << "\n"
+              << "[mm-render] Pixel size [m]: " << r.cellH << " (horizontal) x " << r.cellV
+              << " (vertical)\n"
+              << "[mm-render] Top-left corner (h, v) [m]: " << r.hMin << ", " << r.vMax << "\n";
+
+    save_image(r.image);
+}
+
 void run_mm_render()
 {
     const auto bgColor = parse_hex_color(argBackground);
@@ -163,23 +262,33 @@ void run_mm_render()
         }
     }
 
+    for (const auto& name : layers)
+    {
+        if (mm.layers.count(name) == 0)
+        {
+            throw std::runtime_error("Layer not found in the map: '" + name + "'");
+        }
+    }
+
+    if (!argDensity.empty())
+    {
+        render_density(mm, layers);
+        return;
+    }
+
     mrpt::viz::Scene                         scene;
     std::optional<mrpt::math::TBoundingBoxf> bbox;
     for (const auto& name : layers)
     {
-        const auto it = mm.layers.find(name);
-        if (it == mm.layers.end())
-        {
-            throw std::runtime_error("Layer not found in the map: '" + name + "'");
-        }
-        scene.insert(render_layer(it->second));
+        const auto& layer = mm.layers.at(name);
+        scene.insert(render_layer(layer));
 
         // Empty layers report a degenerate box at the origin: keep them out of the framing.
-        if (it->second->isEmpty())
+        if (layer->isEmpty())
         {
             continue;
         }
-        const auto lyBox = it->second->boundingBox();
+        const auto lyBox = layer->boundingBox();
         bbox             = bbox ? bbox->unionWith(lyBox) : lyBox;
     }
 
@@ -200,7 +309,7 @@ void run_mm_render()
     }
 
     mrpt::viz::CCamera cam;
-    cam.setAzimuthDegrees(static_cast<float>(argAzimuth));
+    cam.setAzimuthDegrees(static_cast<float>(argAzimuth.value_or(kDefaultCameraAzimuth)));
     cam.setElevationDegrees(static_cast<float>(argElevation));
     cam.setPointingAt(target.x, target.y, target.z);
     // Default distance: fit the sphere enclosing the bounding box to the
@@ -237,12 +346,7 @@ void run_mm_render()
     mrpt::img::CImage img(argWidth, argHeight, mrpt::img::CH_RGB);
     render.render_RGB(scene, img);
 
-    if (!img.saveToFile(argOutput))
-    {
-        throw std::runtime_error("Error writing image file: " + argOutput);
-    }
-    std::cout << "[mm-render] Saved " << argWidth << "x" << argHeight << " image to: '" << argOutput
-              << "'" << std::endl;
+    save_image(img);
 }
 }  // namespace
 
@@ -258,46 +362,106 @@ int main(int argc, char** argv)
         "-l,--load-plugins", arg_plugins,
         "One or more (comma separated) *.so files to load as plugins. "
         "libmola_metric_maps.so is always tried.");
-    cmd.add_option("--width", argWidth, "Image width, in pixels")->capture_default_str();
-    cmd.add_option("--height", argHeight, "Image height, in pixels")->capture_default_str();
-    cmd.add_option("--azimuth", argAzimuth, "Camera azimuth, in degrees")->capture_default_str();
-    cmd.add_option("--elevation", argElevation, "Camera elevation, in degrees")
-        ->capture_default_str();
     cmd.add_option(
+        "--azimuth", argAzimuth,
+        "Camera azimuth, in degrees (default: -45). With --density, direction of the image "
+        "horizontal axis in the XY plane, from +X towards +Y (default: 0)");
+
+    // 3D view:
+    std::vector<CLI::Option*> viewOpts;
+    viewOpts.push_back(
+        cmd.add_option("--width", argWidth, "Image width, in pixels")->capture_default_str());
+    viewOpts.push_back(
+        cmd.add_option("--height", argHeight, "Image height, in pixels")->capture_default_str());
+    viewOpts.push_back(cmd.add_option("--elevation", argElevation, "Camera elevation, in degrees")
+                           ->capture_default_str());
+    viewOpts.push_back(cmd.add_option(
         "--distance", argDistance,
-        "Camera distance to the target point, in meters (default: fit the layers bounding box)");
+        "Camera distance to the target point, in meters (default: fit the layers bounding box)"));
+    viewOpts.push_back(cmd.add_option(
+                              "--target", argTarget,
+                              "Camera target point 'x,y,z', in meters (default: center of the "
+                              "layers bounding box)")
+                           ->delimiter(',')
+                           ->expected(3));
+    viewOpts.push_back(
+        cmd.add_option(
+               "--fov", argFov,
+               "Vertical field of view, in degrees (up to 179). Use 0 for orthographic")
+            ->check(CLI::Range(0.0, 179.0))
+            ->capture_default_str());
+    viewOpts.push_back(
+        cmd.add_option("--background", argBackground, "Background color, as a hex RRGGBB string")
+            ->capture_default_str());
+    viewOpts.push_back(
+        cmd.add_option(
+               "--colormap", argColormap,
+               "Recolor points and voxels with this colormap, by height or by --colormap-field "
+               "(default: keep the layer colors; voxel maps use 'jet')")
+            ->check(CLI::IsMember({"jet", "hot", "gray"})));
+    viewOpts.push_back(
+        cmd.add_option(
+               "--colormap-field", argColormapField,
+               "With --colormap, the point field to color point clouds by, e.g. 'intensity' or a "
+               "field added by a pipeline (voxel maps are always colored by height)")
+            ->capture_default_str());
+    viewOpts.push_back(
+        cmd.add_option(
+               "--colormap-outliers", argColormapOutliers,
+               "With --colormap, fraction of the lowest and of the highest points left out when "
+               "fitting the colormap to the point values, so a few stray points do not squeeze "
+               "the rest into one color (0: use the full range)")
+            ->check(CLI::Range(0.0f, 0.25f))
+            ->capture_default_str());
+    viewOpts.push_back(cmd.add_option("--point-size", argPointSize, "Point size, in pixels")
+                           ->capture_default_str());
+    viewOpts.push_back(cmd.add_flag("--ssao", argSSAO, "Enable screen-space ambient occlusion"));
+
+    // Point density:
+    auto* optDensity =
+        cmd.add_option(
+               "--density", argDensity,
+               "Instead of a 3D view, draw the density of the points projected onto the "
+               "horizontal plane ('top') or onto a vertical one ('side'), one pixel per cell")
+            ->check(CLI::IsMember({"top", "side"}));
+    for (auto* o : viewOpts)
+    {
+        optDensity->excludes(o);
+    }
+    cmd.add_option("--cell", argCell, "With --density, size of the cells, in meters")
+        ->check(CLI::PositiveNumber)
+        ->capture_default_str()
+        ->needs(optDensity);
     cmd.add_option(
-           "--target", argTarget,
-           "Camera target point 'x,y,z', in meters (default: center of the layers bounding "
-           "box)")
+           "--z-range", argZRange, "With --density, keep only points with a height in 'min,max'")
         ->delimiter(',')
-        ->expected(3);
+        ->expected(2)
+        ->needs(optDensity);
     cmd.add_option(
-           "--fov", argFov,
-           "Vertical field of view, in degrees (up to 179). Use 0 for orthographic")
-        ->check(CLI::Range(0.0, 179.0))
-        ->capture_default_str();
-    cmd.add_option("--background", argBackground, "Background color, as a hex RRGGBB string")
-        ->capture_default_str();
+           "--section", argSection,
+           "With --density side, keep only a vertical slab parallel to the image, 'depth,"
+           "thickness'. The depth is the coordinate perpendicular to the image: Y for azimuth 0")
+        ->delimiter(',')
+        ->expected(2)
+        ->needs(optDensity);
     cmd.add_option(
-           "--colormap", argColormap,
-           "Recolor points and voxels with this colormap, by height or by --colormap-field "
-           "(default: keep the layer colors; voxel maps use 'jet')")
-        ->check(CLI::IsMember({"jet", "hot", "gray"}));
+           "--h-range", argHRange,
+           "With --density, keep only points with an image horizontal coordinate in 'min,max'")
+        ->delimiter(',')
+        ->expected(2)
+        ->needs(optDensity);
     cmd.add_option(
-           "--colormap-field", argColormapField,
-           "With --colormap, the point field to color point clouds by, e.g. 'intensity' or a "
-           "field added by a pipeline (voxel maps are always colored by height)")
-        ->capture_default_str();
+           "--v-range", argVRange,
+           "With --density, keep only points with an image vertical coordinate in 'min,max'")
+        ->delimiter(',')
+        ->expected(2)
+        ->needs(optDensity);
     cmd.add_option(
-           "--colormap-outliers", argColormapOutliers,
-           "With --colormap, fraction of the lowest and of the highest points left out when "
-           "fitting the colormap to the point values, so a few stray points do not squeeze "
-           "the rest into one color (0: use the full range)")
-        ->check(CLI::Range(0.0f, 0.25f))
-        ->capture_default_str();
-    cmd.add_option("--point-size", argPointSize, "Point size, in pixels")->capture_default_str();
-    cmd.add_flag("--ssao", argSSAO, "Enable screen-space ambient occlusion");
+           "--vertical-exaggeration", argExaggeration,
+           "With --density side, factor to enlarge the vertical axis")
+        ->check(CLI::Range(1.0, 1000.0))
+        ->capture_default_str()
+        ->needs(optDensity);
 
     CLI11_PARSE(cmd, argc, argv);
 

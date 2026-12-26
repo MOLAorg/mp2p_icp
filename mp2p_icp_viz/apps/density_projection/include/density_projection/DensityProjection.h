@@ -5,7 +5,7 @@
  * ------------------------------------------------------------------------- */
 
 /**
- * @file   mm-viewer/DensityProjection.h
+ * @file   DensityProjection.h
  * @brief  Orthographic projection of point clouds as a 2D density image
  */
 #pragma once
@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace mm_viewer
+namespace mp2p_icp_viz
 {
 enum class DensityPlane : int
 {
@@ -58,6 +58,12 @@ struct DensityProjectionParams
 
     /** Side view only: if set, only points with a depth `d` within this range. */
     std::optional<std::pair<double, double>> depthRange;
+
+    /** If set, only points with an image coordinate `h` within this range. */
+    std::optional<std::pair<double, double>> hRange;
+
+    /** If set, only points with an image coordinate `v` within this range. */
+    std::optional<std::pair<double, double>> vRange;
 
     bool operator==(const DensityProjectionParams& o) const;
     bool operator!=(const DensityProjectionParams& o) const { return !(*this == o); }
@@ -110,4 +116,4 @@ constexpr size_t kDensityMaxImagePixels = size_t(4096) * 4096;
 DensityProjection computeDensityProjection(
     const std::vector<const mrpt::maps::CPointsMap*>& clouds, const DensityProjectionParams& p);
 
-}  // namespace mm_viewer
+}  // namespace mp2p_icp_viz
