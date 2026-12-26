@@ -10,12 +10,12 @@ CLI tool to render the layers of a metric map file (``.mm``) into an image file
 generation of figures for papers, slides or documentation, with an exactly
 reproducible camera.
 
-Each layer is rendered with its own visualization method, so any map type works:
+In the 3D view, each layer is rendered with its own visualization method, so any map type works:
 point clouds, voxel maps, NDT, TSDF meshes, grid maps, etc. Voxel maps are drawn as
 occupied voxels colored by height. Custom map types from ``libmola_metric_maps.so``
 are supported, since that plugin is always loaded if available.
 
-The camera orbits around a target point, with the same azimuth / elevation / distance
+The camera of the 3D view orbits around a target point, with the same azimuth / elevation / distance
 convention as :ref:`mm-viewer <app_mm-viewer>`. If ``--target`` or ``--distance``
 are not given, they are chosen to frame the bounding box of the rendered layers.
 
@@ -126,8 +126,11 @@ degrees the depth coordinate is -X):
 The program prints the pixel size and the coordinates of the top-left corner of the image, in
 meters, to add axes or a scale bar to a figure. The image is limited to 8192 pixels per side and
 16.7 Mpixels: a larger one gets larger cells. A few stray points far away can make that happen,
-so limit the image with ``--h-range`` and ``--v-range``. Layers without points are skipped, and the
-options of the 3D camera cannot be used together with ``--density``.
+so limit the image with ``--h-range`` and ``--v-range``.
+
+Only layers with points can be drawn this way, i.e. point clouds and maps made of the clouds of
+keyframes: the others are skipped. The options of the 3D camera cannot be used together with
+``--density``.
 
 .. note::
 

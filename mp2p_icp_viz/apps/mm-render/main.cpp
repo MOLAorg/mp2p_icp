@@ -35,6 +35,7 @@
 #include <CLI/CLI.hpp>
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -207,7 +208,7 @@ void render_density(const mp2p_icp::metric_map_t& mm, const std::vector<std::str
     std::vector<const mrpt::maps::CPointsMap*> clouds;
     for (const auto& name : layers)
     {
-        const auto* pc = mp2p_icp::MapToPointsMap(*mm.layers.at(name));
+        const auto* pc = mp2p_icp::MapToPointsMapView(*mm.layers.at(name));
         if (!pc)
         {
             std::cout << "[mm-render] Skipping layer without points: '" << name << "'\n";
@@ -226,7 +227,9 @@ void render_density(const mp2p_icp::metric_map_t& mm, const std::vector<std::str
         std::cout << "[mm-render] Cells enlarged to keep the image within its maximum size\n";
     }
 
-    // What is needed to draw axes or a scale bar on the image:
+    // What is needed to draw axes or a scale bar on the image. The coordinates may be large ones,
+    // e.g. of a map in UTM:
+    std::cout << std::fixed << std::setprecision(4);
     std::cout << "[mm-render] Points: " << r.numPoints << "\n"
               << "[mm-render] Pixel size [m]: " << r.cellH << " (horizontal) x " << r.cellV
               << " (vertical)\n"
