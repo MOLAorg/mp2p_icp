@@ -27,6 +27,12 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <optional>
+#include <vector>
+
+#if defined(MP2P_HAS_TBB)
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+#endif
 
 #include "tangent_jacobians.h"
 
@@ -351,10 +357,12 @@ mrpt::math::CMatrixDouble66 covariance_censi3d(
 
     // cov2cov: per-pair Sigma_z = inv(cov_inv), maybe bounded.
     const double minInfo = p.max_pair_sigma > 0 ? 1.0 / (p.max_pair_sigma * p.max_pair_sigma) : 0.0;
-    for (const auto& pr : in.paired_cov2cov)
+    const auto   sigmaOf = [&](const point_with_cov_pair_t& pr) -> Eigen::Matrix3d
     {
         const Eigen::Matrix3d cov_inv = pr.cov_inv.asEigen().cast<double>();
         Eigen::Matrix3d       Sigma_z;
+        // Assigned, not returned as expressions: Eigen evaluates them in another
+        // order then, which changes the last digits.
         if (minInfo > 0)
         {
             Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es;
@@ -368,7 +376,32 @@ mrpt::math::CMatrixDouble66 covariance_censi3d(
             // ill-conditioned matrices.
             Sigma_z = cov_inv.ldlt().solve(Eigen::Matrix3d::Identity());
         }
-        accum_3x6(jacobian_point(R, pr.local), Sigma_z);
+        return Sigma_z;
+    };
+
+    // Most of the cost is here, in independent terms. They are added up later, one by
+    // one and in order, so the result does not depend on the number of threads.
+    std::vector<Eigen::Matrix3d> sigmas(in.paired_cov2cov.size());
+#if defined(MP2P_HAS_TBB)
+    constexpr size_t GRAIN_SIZE = 256;
+    tbb::parallel_for(
+        tbb::blocked_range<size_t>(0, sigmas.size(), GRAIN_SIZE),
+        [&](const tbb::blocked_range<size_t>& r)
+        {
+            for (size_t i = r.begin(); i < r.end(); i++)
+            {
+                sigmas[i] = sigmaOf(in.paired_cov2cov[i]);
+            }
+        });
+#else
+    for (size_t i = 0; i < sigmas.size(); i++)
+    {
+        sigmas[i] = sigmaOf(in.paired_cov2cov[i]);
+    }
+#endif
+    for (size_t i = 0; i < sigmas.size(); i++)
+    {
+        accum_3x6(jacobian_point(R, in.paired_cov2cov[i].local), sigmas[i]);
     }
 
     // Other 3-D residual pairings: fall back to isotropic noise.
