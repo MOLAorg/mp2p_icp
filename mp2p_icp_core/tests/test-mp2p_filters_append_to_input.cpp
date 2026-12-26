@@ -68,6 +68,26 @@ void checkAppended(FilterBase& filter, const std::string& yamlParams, size_t num
         ASSERT_EQUAL_(is[i], 2.0f * original);
     }
 }
+
+/** Two inputs, the second one being the output too: the points of each one are added once */
+void checkTwoInputs()
+{
+    FilterDecimateVoxels filter;
+    filter.initialize(mrpt::containers::yaml::FromText(R"(
+input_pointcloud_layer: [other, raw]
+output_pointcloud_layer: raw
+voxel_filter_resolution: 5.0
+decimate_method: DecimateMethod::FirstPoint
+minimum_input_points_to_filter: 150
+)"));
+
+    const auto             pc = makeCloud();
+    mp2p_icp::metric_map_t map;
+    map.layers["other"] = makeCloud();
+    map.layers["raw"]   = pc;
+    filter.filter(map);
+    ASSERT_EQUAL_(pc->size(), 3 * NUM_POINTS);
+}
 }  // namespace
 
 int main()
@@ -85,6 +105,8 @@ decimate_method: DecimateMethod::FirstPoint
 minimum_input_points_to_filter: 1000
 )",
             NUM_POINTS);
+
+        checkTwoInputs();
 
         FilterBoundingBox boundingBox;
         checkAppended(

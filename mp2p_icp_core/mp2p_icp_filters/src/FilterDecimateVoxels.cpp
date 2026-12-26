@@ -181,10 +181,17 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
     // "minimum_input_points_to_filter":
     if (params.minimum_input_points_to_filter > 0)
     {
+        // The number of points before adding any, since the output may be one of the inputs:
+        std::vector<size_t> inputSizes;
+        for (const auto* pc : pcPtrs)
+        {
+            inputSizes.push_back(pc->size());
+        }
+
         std::vector<size_t> idxsToRemove;
         for (size_t mapIdx = 0; mapIdx < pcPtrs.size(); mapIdx++)
         {
-            if (pcPtrs[mapIdx]->size() > params.minimum_input_points_to_filter)
+            if (inputSizes[mapIdx] > params.minimum_input_points_to_filter)
             {  // just proceed as standard with this large map:
                 continue;
             }
@@ -200,9 +207,7 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
                 outPc->prepareForInsertPointsFrom(*pcPtrs[mapIdx]);
             mp2p_icp::warn_on_field_padding_mismatch(*pcPtrs[mapIdx], *outPc, *this);
 
-            // The number of points before adding any, since the output may be this same layer:
-            const size_t nInput = xs.size();
-            for (size_t i = 0; i < nInput; i++)
+            for (size_t i = 0; i < inputSizes[mapIdx]; i++)
             {
                 if (params.flatten_to.has_value())
                 {
