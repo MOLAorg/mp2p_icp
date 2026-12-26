@@ -41,23 +41,20 @@ using namespace mp2p_icp;
 
 namespace
 {
-/** A reference that can be searched for points, and also for planes: there is only one, z=0. */
+/** A reference that can be searched for points, and also for planes: there is only one, z=0.
+ *  It gives a plane for any query, so the matchers must not ask for points that are not finite. */
 class TestGround : public mrpt::maps::CSimplePointsMap, public NearestPlaneCapable
 {
    public:
     NearestPlaneResult nn_search_pt2pl(
-        const mrpt::math::TPoint3Df& p, const float max_search_distance) const override
+        const mrpt::math::TPoint3Df& p, const float /*max_search_distance*/) const override
     {
         NearestPlaneResult r;
-        if (std::isfinite(p.x) && std::isfinite(p.y) && std::abs(p.z) < max_search_distance)
-        {
-            auto& pairing              = r.pairing.emplace();
-            pairing.pt_local           = p;
-            pairing.pl_global.centroid = {p.x, p.y, 0};
-            pairing.pl_global.plane =
-                mrpt::math::TPlane::FromPointAndNormal(pairing.pl_global.centroid, {0, 0, 1});
-            r.distance = std::abs(p.z);
-        }
+        auto&              pairing = r.pairing.emplace();
+        pairing.pt_local           = p;
+        pairing.pl_global.centroid = {p.x, p.y, 0};
+        pairing.pl_global.plane    = mrpt::math::TPlane::FromPointAndNormal({0, 0, 0}, {0, 0, 1});
+        r.distance                 = std::abs(p.z);
         return r;
     }
 };
@@ -147,6 +144,26 @@ void testSkipsInvalidPoints(Matcher& matcher, size_t pairingsPerPoint = 1)
         ASSERT_EQUAL_(pairs[k].globalIdx, expected[k].globalIdx);
         ASSERT_(pairs[k].global == expected[k].global);
         ASSERT_(pairs[k].local == expected[k].local);
+    }
+
+    const auto& expectedPlanes = expectedPairings.paired_pt2pl;
+    const auto& planes         = pairings.paired_pt2pl;
+    ASSERT_EQUAL_(planes.size(), expectedPlanes.size());
+    for (size_t k = 0; k < planes.size(); k++)
+    {
+        ASSERT_(planes[k].pt_local == expectedPlanes[k].pt_local);
+        ASSERT_(planes[k].pl_global.centroid == expectedPlanes[k].pl_global.centroid);
+        ASSERT_(planes[k].pl_global.plane.coefs == expectedPlanes[k].pl_global.plane.coefs);
+    }
+
+    const auto& expectedLines = expectedPairings.paired_pt2ln;
+    const auto& lines         = pairings.paired_pt2ln;
+    ASSERT_EQUAL_(lines.size(), expectedLines.size());
+    for (size_t k = 0; k < lines.size(); k++)
+    {
+        ASSERT_(lines[k].pt_local == expectedLines[k].pt_local);
+        ASSERT_(lines[k].ln_global.pBase == expectedLines[k].ln_global.pBase);
+        ASSERT_(lines[k].ln_global.director == expectedLines[k].ln_global.director);
     }
 }
 

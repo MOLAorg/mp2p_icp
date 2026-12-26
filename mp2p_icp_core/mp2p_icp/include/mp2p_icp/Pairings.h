@@ -104,8 +104,9 @@ struct Pairings
 
     /// Each Matcher will add pairings in the fields above, and will increment
     /// this `potential_pairings` with the maximum number of potential pairings
-    /// that it might have found, without the points that are not finite. See
-    /// paired_ratio().
+    /// that it might have found. See paired_ratio().
+    /// Matchers of point clouds do not count the points that are not finite;
+    /// Matcher_Cov2Cov counts those that the local map says that it has.
     uint64_t potential_pairings = 0;
 
     /// How many of the pairings above come from matchers that do not take part

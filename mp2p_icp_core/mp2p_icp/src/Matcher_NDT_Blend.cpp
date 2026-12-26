@@ -185,6 +185,11 @@ void Matcher_NDT_Blend::implMatchOneLayer(
             continue;  // skip, already paired.
         }
 
+        if (!tl.isFinite(i))
+        {
+            continue;
+        }
+
         // As in Matcher_Point2Plane: global map points are not marked as used,
         // since many local points may legitimately match the same plane.
 

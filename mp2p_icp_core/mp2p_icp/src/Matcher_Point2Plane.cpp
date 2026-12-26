@@ -90,6 +90,11 @@ void Matcher_Point2Plane::implMatchOneLayer(
             continue;  // skip, already paired.
         }
 
+        if (!tl.isFinite(i))
+        {
+            continue;
+        }
+
         // Don't discard **global** map points if already used by another
         // matcher, since the assumption of "plane" features implies that
         // many local points may match the *same* "global plane", so it's ok
