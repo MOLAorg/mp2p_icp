@@ -38,14 +38,15 @@ namespace mp2p_icp_filters
  *  PointCloudToVoxelGrid has to keep the index list of every voxel, which costs
  *  a second hashed pass over the cloud, a relayout of the whole index array,
  *  and a random-access gather of x/y/z when those lists are walked. None of
- *  that is needed here: one hashed pass accumulates the sums, and a second
- *  linear pass (hash-free, since the first pass records the voxel of each
- *  point) finds the closest point to the resulting average. Both passes read
- *  the coordinate buffers sequentially.
+ *  that is needed here: each point is hashed once to find its voxel, and then
+ *  one pass over the points gets the averages, and another one the closest
+ *  point to each average. All passes read the coordinate buffers sequentially.
  *
- *  Results are identical to summarizing PointCloudToVoxelGrid's index lists,
- *  including floating-point rounding: the per-voxel sum is accumulated in the
- *  same ascending point order.
+ *  Each voxel gets the same results as summarizing its index list in
+ *  PointCloudToVoxelGrid, including floating-point rounding: the per-voxel sum
+ *  is accumulated in the same ascending point order.
+ *
+ *  Voxels are kept in the order in which they first appear in the cloud.
  *
  * \ingroup mp2p_icp_filters_grp
  */
@@ -54,10 +55,14 @@ class PointCloudToVoxelGridAverage
    public:
     PointCloudToVoxelGridAverage();
 
-    /** Changes the voxel settings, clearing past contents */
+    /** Changes the voxel settings, clearing past contents.
+     *
+     *  \param use_tsl_robin_map Kept for compatibility. It has no effect, since
+     *         this class does not use any of those maps.
+     */
     void setConfiguration(const float voxel_size, bool use_tsl_robin_map = true);
 
-    /** Bins one cloud and summarizes each voxel.
+    /** Bins one cloud and summarizes each voxel, replacing past contents.
      *
      *  \param findClosestToAverage If false, voxel_t::closestToAverageIdx is
      *         left undefined and the second pass is skipped altogether.
@@ -141,6 +146,8 @@ class PointCloudToVoxelGridAverage
         return static_cast<int32_t>(std::floor(xyz / resolution_));
     }
 
+    /** Visits all occupied voxels, in the order in which they first appear in the
+     *  processed cloud, i.e. sorted by the index of their first point. */
     void visit_voxels(
         const std::function<void(const indices_t idx, const voxel_t& vxl)>& userCode) const;
 
@@ -151,10 +158,6 @@ class PointCloudToVoxelGridAverage
     /** Voxel size (meters) or resolution. */
     float resolution_ = 0.20f;
 
-    bool use_tsl_robin_map_ = true;
-
-    /** The actual hash map. Hidden inside a PIMP to prevent problems with
-     * duplicated TSL library copies in the user space */
     struct Impl;
     mrpt::pimpl<Impl> impl_;
 };

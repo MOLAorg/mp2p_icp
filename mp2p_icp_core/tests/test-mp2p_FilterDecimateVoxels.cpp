@@ -30,6 +30,9 @@
 #include <mrpt/version.h>
 
 #include <cmath>
+#include <map>
+#include <optional>
+#include <vector>
 
 using namespace mp2p_icp_filters;
 using namespace mp2p_icp;
@@ -210,7 +213,7 @@ void test_decimate_method(
 
 /** The average-based methods are served by PointCloudToVoxelGridAverage, which
  *  summarizes each voxel instead of keeping its point list. This checks that
- *  doing so yields exactly the same output, rounding included, as summarizing
+ *  doing so yields exactly the same points, rounding included, as summarizing
  *  the point lists of PointCloudToVoxelGrid would.
  */
 void test_average_methods_match_point_lists(
@@ -262,7 +265,8 @@ void test_average_methods_match_point_lists(
     const auto& ys = pc->getPointsBufferRef_y();
     const auto& zs = pc->getPointsBufferRef_z();
 
-    std::vector<mrpt::math::TPoint3Df> expected;
+    // By the first point of each voxel, which is the order of the output:
+    std::map<std::size_t, mrpt::math::TPoint3Df> expected;
     grid.visit_voxels(
         [&](const PointCloudToVoxelGrid::indices_t&, const PointCloudToVoxelGrid::voxel_t& vxl)
         {
@@ -284,7 +288,7 @@ void test_average_methods_match_point_lists(
 
             if (!keepClosest)
             {
-                expected.push_back(mean);
+                expected[vxl[0]] = mean;
                 return;
             }
 
@@ -302,7 +306,7 @@ void test_average_methods_match_point_lists(
                     bestIdx   = ptIdx;
                 }
             }
-            expected.push_back({xs[bestIdx], ys[bestIdx], zs[bestIdx]});
+            expected[vxl[0]] = {xs[bestIdx], ys[bestIdx], zs[bestIdx]};
         });
 
     // Actual: through the filter.
@@ -330,12 +334,14 @@ void test_average_methods_match_point_lists(
     const auto& oys = outPc->getPointsBufferRef_y();
     const auto& ozs = outPc->getPointsBufferRef_z();
 
-    for (size_t i = 0; i < expected.size(); i++)
+    size_t i = 0;
+    for (const auto& [firstPoint, pt] : expected)
     {
-        // Bit-exact, not approximate: this is the property being locked down.
-        ASSERT_EQUAL_(oxs[i], expected[i].x);
-        ASSERT_EQUAL_(oys[i], expected[i].y);
-        ASSERT_EQUAL_(ozs[i], expected[i].z);
+        // Exact, not approximate: this is the property being locked down.
+        ASSERT_EQUAL_(oxs[i], pt.x);
+        ASSERT_EQUAL_(oys[i], pt.y);
+        ASSERT_EQUAL_(ozs[i], pt.z);
+        i++;
     }
 
     std::cout << " Success (" << expected.size() << " voxels) ✅." << std::endl;
