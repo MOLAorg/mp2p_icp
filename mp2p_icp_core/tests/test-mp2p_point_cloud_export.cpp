@@ -21,6 +21,8 @@
 #include <mrpt/maps/CGenericPointsMap.h>
 #include <mrpt/system/filesystem.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -232,19 +234,48 @@ void test_las(const std::string& filename)
 // uint32 fields with the name of a standard dimension go into the point records:
 void test_las_standard_names(const std::string& filename)
 {
-    mrpt::maps::CGenericPointsMap pc;
-    for (const auto* name : {"intensity", "classification", "point_source_id", "gps_time"})
+    // Where each dimension is in the point record. The unit of the scan angle is 0.006 degrees:
+    struct Dimension
     {
-        pc.registerField_uint32(name);
+        const char* name;
+        size_t      offset;
+        size_t      size;
+        uint32_t    max;
+        double      unitsPerValue;
+    };
+    const std::vector<Dimension> dims = {
+        {"intensity", 12, 2, 65535, 1},
+        {"classification", 16, 1, 255, 1},
+        {"user_data", 17, 1, 255, 1},
+        {"scan_angle", 18, 2, 30000, 1 / 0.006},
+        {"point_source_id", 20, 2, 65535, 1},
+        {"red", 30, 2, 65535, 1},
+        {"green", 32, 2, 65535, 1},
+        {"blue", 34, 2, 65535, 1},
+        {"nir", 36, 2, 65535, 1}};
+
+    mrpt::maps::CGenericPointsMap pc;
+    pc.registerField_uint32("return_number");
+    pc.registerField_uint32("number_of_returns");
+    pc.registerField_uint32("gps_time");
+    for (const auto& d : dims)
+    {
+        pc.registerField_uint32(d.name);
     }
+    // The values of the first point are too large for the standard dimensions:
+    const auto valueOf = [](size_t i, size_t k) -> uint32_t
+    { return i == 0 ? 65536U : 3U * static_cast<uint32_t>(i + k); };
+
     for (size_t i = 0; i < NUM_POINTS; i++)
     {
-        // The values of the first point are too large for the standard dimensions:
         pc.insertPointFast(static_cast<float>(i), 1.0F, 2.0F);
-        pc.insertPointField_uint32("intensity", i == 0 ? 70000U : 1000U + i);
-        pc.insertPointField_uint32("classification", i == 0 ? 256U : 10U + i);
-        pc.insertPointField_uint32("point_source_id", i == 0 ? 65536U : 500U + i);
+        pc.insertPointField_uint32("return_number", i == 0 ? 16U : 1U + i);
+        pc.insertPointField_uint32("number_of_returns", i == 0 ? 300U : 2U + i);
         pc.insertPointField_uint32("gps_time", idOf(i));
+        for (size_t k = 0; k < dims.size(); k++)
+        {
+            pc.insertPointField_uint32(dims[k].name, valueOf(i, k));
+        }
     }
     mp2p_icp::save_point_cloud_to_las(pc, filename);
 
@@ -254,11 +285,20 @@ void test_las_standard_names(const std::string& filename)
     ASSERT_EQUAL_(data.size(), firstPoint + NUM_POINTS * POINT_FORMAT_8);
     for (size_t i = 0; i < NUM_POINTS; i++)
     {
-        const size_t o = firstPoint + i * POINT_FORMAT_8;
-        ASSERT_EQUAL_(valueAt<uint16_t>(data, o + 12), (i == 0 ? 65535U : 1000U + i));
-        ASSERT_EQUAL_(valueAt<uint8_t>(data, o + 16), (i == 0 ? 255U : 10U + i));
-        ASSERT_EQUAL_(valueAt<uint16_t>(data, o + 20), (i == 0 ? 65535U : 500U + i));
+        const size_t o       = firstPoint + i * POINT_FORMAT_8;
+        const auto   returns = valueAt<uint8_t>(data, o + 14);
+        ASSERT_EQUAL_((returns & 0x0F), static_cast<int>(i == 0 ? 15 : 1 + i));
+        ASSERT_EQUAL_((returns >> 4), static_cast<int>(i == 0 ? 15 : 2 + i));
         ASSERT_EQUAL_(valueAt<double>(data, o + 22), static_cast<double>(idOf(i)));
+        for (size_t k = 0; k < dims.size(); k++)
+        {
+            const auto&    d      = dims[k];
+            const uint32_t stored = d.size == 1 ? valueAt<uint8_t>(data, o + d.offset)
+                                                : valueAt<uint16_t>(data, o + d.offset);
+            const double   expected =
+                std::min<double>(d.max, std::round(valueOf(i, k) * d.unitsPerValue));
+            ASSERTMSG_(stored == expected, std::string("Wrong value of ") + d.name);
+        }
     }
 }
 }  // namespace

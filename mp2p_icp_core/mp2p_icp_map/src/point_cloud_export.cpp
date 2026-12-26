@@ -25,6 +25,7 @@
 #include <mrpt/topography/data_types.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -719,12 +720,13 @@ void mp2p_icp::save_point_cloud_to_las(
         else if (fieldName == "red" || fieldName == "green" || fieldName == "blue")
         {
             hasRGB = false;
-            // Try uint16, then uint8, then float (normalized 0-1):
+            // Try uint16, then uint8, then float (normalized 0-1), then uint32 (as uint16):
             const bool found =
                 setIfFound(info, u16_names, fieldName, FieldInfo::UINT16) ||
                 setIfFound(info, u8_names, "color_" + fieldName.substr(0, 1), FieldInfo::UINT8) ||
                 setIfFound(
-                    info, f_names, "color_" + fieldName.substr(0, 1) + "f", FieldInfo::FLOAT);
+                    info, f_names, "color_" + fieldName.substr(0, 1) + "f", FieldInfo::FLOAT) ||
+                setIfFound(info, u32_names, fieldName, FieldInfo::UINT32);
             if (!found)
             {
                 std::cerr << "Warning: RGB field '" << fieldName << "' not found." << std::endl;
@@ -1109,6 +1111,7 @@ void mp2p_icp::save_point_cloud_to_las(
             case FieldInfo::UINT8:
                 return getFieldValue(fieldName, i);
             case FieldInfo::UINT16:
+            case FieldInfo::UINT32:
                 return getFieldValue(fieldName, i) / 256.0;  // Already 16-bit
             case FieldInfo::FLOAT:
                 return getFieldValue(fieldName, i) * 255.0;  // Normalized 0-1
@@ -1163,7 +1166,8 @@ void mp2p_icp::save_point_cloud_to_las(
         const uint8_t num_returns = fieldMap.count("number_of_returns")
                                         ? saturate<uint8_t>(getFieldValue("number_of_returns", i))
                                         : 1;
-        pt.return_byte            = (return_num & 0x0F) | ((num_returns & 0x0F) << 4);
+        pt.return_byte =
+            std::min<uint8_t>(return_num, 15) | (std::min<uint8_t>(num_returns, 15) << 4);
 
         // Classification
         if (fieldMap.count("classification"))
@@ -1177,12 +1181,11 @@ void mp2p_icp::save_point_cloud_to_las(
             pt.user_data = saturate<uint8_t>(getFieldValue("user_data", i));
         }
 
-        // Scan angle (scaled)
+        // Scan angle, in degrees. The unit of LAS is 0.006 degrees:
         if (fieldMap.count("scan_angle"))
         {
-            const double angle = getFieldValue("scan_angle", i);
-            pt.scan_angle =
-                static_cast<int16_t>(std::min(30000.0, std::max(-30000.0, angle * 100.0)));
+            const double angle = std::round(getFieldValue("scan_angle", i) / 0.006);
+            pt.scan_angle      = static_cast<int16_t>(std::min(30000.0, std::max(-30000.0, angle)));
         }
 
         // Point source ID

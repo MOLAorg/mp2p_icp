@@ -106,6 +106,13 @@ if (TBB_FOUND AND MP2PICP_USE_TBB)
   target_link_libraries(test-mp2p_solver_determinism TBB::tbb)
 endif()
 mp2p_add_test(mp2p_point_cloud_export)
+# Runs the export tools (skipped, exit code 77, if apps are not built):
+mp2p_add_test(mp2p_export_tools_fields)
+target_compile_definitions(test-mp2p_export_tools_fields PRIVATE
+  MM2TXT_PATH="$<$<TARGET_EXISTS:mm2txt>:$<TARGET_FILE:mm2txt>>"
+  MM2PLY_PATH="$<$<TARGET_EXISTS:mm2ply>:$<TARGET_FILE:mm2ply>>"
+  MM2LAS_PATH="$<$<TARGET_EXISTS:mm2las>:$<TARGET_FILE:mm2las>>")
+set_tests_properties(run_test-mp2p_export_tools_fields PROPERTIES SKIP_RETURN_CODE 77)
 mp2p_add_test(mp2p_Pairings)
 mp2p_add_test(mp2p_PairWeights)
 mp2p_add_test(mp2p_quality_reproject_ranges)
