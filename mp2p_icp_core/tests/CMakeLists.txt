@@ -48,6 +48,7 @@ mp2p_add_test(mp2p_deskew_empty_buffer EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_deskew_partial_sweep EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_deskew_twist_vs_buffer EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_deskew_shared_stamps EXTRA_LIBS mp2p_icp_filters)
+mp2p_add_test(mp2p_deskew_trajectory_lookup EXTRA_LIBS mola::mola_imu_preintegration)
 endif()
 
 #mp2p_add_test(mp2p_matcher_pt2pl)  # TODO: This now requires a NP metric map to run the test

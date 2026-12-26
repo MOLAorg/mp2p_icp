@@ -24,6 +24,8 @@
 #include <mola_imu_preintegration/trajectory_from_buffer.h>
 
 #include <stdexcept>
+
+#include "FlatTrajectory.h"
 #endif
 
 #include <mp2p_icp/pointcloud_field_utils.h>
@@ -127,58 +129,6 @@ using Trajectory = std::map<double, TrajectoryPoint>;
 
 namespace
 {
-#if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
-
-/** The points of a trajectory in one array, for the look-ups below. */
-class FlatTrajectory
-{
-   public:
-    using Node = std::pair<double, const mola::imu::TrajectoryPoint*>;
-
-    explicit FlatTrajectory(const mola::imu::Trajectory& trajectory)
-    {
-        nodes_.reserve(trajectory.size());
-        for (const auto& [t, point] : trajectory)
-        {
-            nodes_.emplace_back(t, &point);
-        }
-    }
-
-    /** The points right before and after a time, or the same one twice for times out of the
-     *  trajectory. The latter cannot be empty: it is checked in the caller. */
-    [[nodiscard]] std::pair<const Node*, const Node*> beforeAfter(const double t) const
-    {
-        const Node* const begin = nodes_.data();
-        const Node* const end   = begin + nodes_.size();
-        const Node* const lower = std::lower_bound(
-            begin, end, t, [](const Node& n, const double value) { return n.first < value; });
-
-        if (lower == end)
-        {
-            // key is larger than all elements
-            return {end - 1, end - 1};
-        }
-        if (lower->first == t)
-        {
-            // Exact match: before = prev, after = next (clamped)
-            const Node* before = lower == begin ? lower : lower - 1;
-            const Node* after  = lower + 1 == end ? lower : lower + 1;
-            return {before, after};
-        }
-        if (lower == begin)
-        {
-            // key is smaller than all elements
-            return {lower, lower};
-        }
-        // General case: key lies between prev(lower) and lower
-        return {lower - 1, lower};
-    }
-
-   private:
-    std::vector<Node> nodes_;
-};
-#endif  // MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION
-
 struct CorrectPointsArguments
 {
     mrpt::aligned_std_vector<float>&       xs;
@@ -201,7 +151,7 @@ mrpt::poses::CPose3D poseIncrementAt(
     const float t_point, [[maybe_unused]] const mrpt::math::TTwist3D* constant_twist
 #if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
     ,
-    [[maybe_unused]] const FlatTrajectory& trajectory
+    [[maybe_unused]] const internal::FlatTrajectory& trajectory
 #endif
 )
 {
@@ -393,7 +343,7 @@ void correctPointsLoop(const CorrectPointsArguments& args)
     // transient sensor data gaps.
 
 #if defined(MP2P_ICP_HAS_MOLA_IMU_PREINTEGRATION)
-    const FlatTrajectory trajectory(reconstructed_trajectory);
+    const internal::FlatTrajectory trajectory(reconstructed_trajectory);
 #endif
 
     // What is applied to the local coordinates of the points of a given stamp:
@@ -469,7 +419,7 @@ void correctPointsLoop(const CorrectPointsArguments& args)
     };
 
 #if defined(MP2P_HAS_TBB)
-    constexpr size_t GRAIN_SIZE = 4096;
+    constexpr size_t GRAIN_SIZE = 512;
 
     tbb::enumerable_thread_specific<TransformCache> caches(tMin, tMax);
     tbb::parallel_for(
