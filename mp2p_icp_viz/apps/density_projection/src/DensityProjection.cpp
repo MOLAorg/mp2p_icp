@@ -5,12 +5,11 @@
  * ------------------------------------------------------------------------- */
 
 /**
- * @file   mm-viewer/DensityProjection.cpp
+ * @file   DensityProjection.cpp
  * @brief  Orthographic projection of point clouds as a 2D density image
  */
 
-#include "DensityProjection.h"
-
+#include <density_projection/DensityProjection.h>
 #include <mrpt/core/bits_math.h>
 
 #include <algorithm>
@@ -20,7 +19,7 @@
 #include <system_error>
 #include <thread>
 
-namespace mm_viewer
+namespace mp2p_icp_viz
 {
 namespace
 {
@@ -150,7 +149,7 @@ bool DensityProjectionParams::operator==(const DensityProjectionParams& o) const
 {
     return plane == o.plane && azimuthDeg == o.azimuthDeg && cellSize == o.cellSize &&
            verticalExaggeration == o.verticalExaggeration && zRange == o.zRange &&
-           depthRange == o.depthRange;
+           depthRange == o.depthRange && hRange == o.hRange && vRange == o.vRange;
 }
 
 DensityProjection computeDensityProjection(
@@ -169,6 +168,10 @@ DensityProjection computeDensityProjection(
     const bool       useD = vf.side && p.depthRange;
     const double     dLo  = useD ? p.depthRange->first : -inf;
     const double     dHi  = useD ? p.depthRange->second : inf;
+    const double     hLo  = p.hRange ? p.hRange->first : -inf;
+    const double     hHi  = p.hRange ? p.hRange->second : inf;
+    const double     vLo  = p.vRange ? p.vRange->first : -inf;
+    const double     vHi  = p.vRange ? p.vRange->second : inf;
 
     // Calls f(h, v) for each point of a chunk within the ranges (NaN coordinates are skipped):
     const auto forEachPoint = [&](const Chunk& chunk, auto&& f)
@@ -188,6 +191,10 @@ DensityProjection computeDensityProjection(
             double d = 0;
             vf.project(xs[i], ys[i], zs[i], h, v, d);
             if (!(d >= dLo && d <= dHi) || !std::isfinite(h) || !std::isfinite(v))
+            {
+                continue;
+            }
+            if (h < hLo || h > hHi || v < vLo || v > vHi)
             {
                 continue;
             }
@@ -366,4 +373,4 @@ DensityProjection computeDensityProjection(
     return out;
 }
 
-}  // namespace mm_viewer
+}  // namespace mp2p_icp_viz

@@ -5,7 +5,8 @@ Application: ``mm-render``
 ===============================
 
 CLI tool to render the layers of a metric map file (``.mm``) into an image file
-(``.png``, ``.jpg``), off-screen and without any GUI. It is intended for scripted
+(``.png``, ``.jpg``), off-screen and without any GUI: a 3D view, or a
+:ref:`projection of the point density <mm-render_density>` from above or from a side. It is intended for scripted
 generation of figures for papers, slides or documentation, with an exactly
 reproducible camera.
 
@@ -35,7 +36,7 @@ Usage
       -l,--load-plugins TEXT      One or more (comma separated) *.so files to load as plugins. libmola_metric_maps.so is always tried.
       --width UINT [1920]         Image width, in pixels
       --height UINT [1080]        Image height, in pixels
-      --azimuth FLOAT [-45]       Camera azimuth, in degrees
+      --azimuth FLOAT             Camera azimuth, in degrees (default: -45). With --density, direction of the image horizontal axis in the XY plane, from +X towards +Y (default: 0)
       --elevation FLOAT [35]      Camera elevation, in degrees
       --distance FLOAT            Camera distance to the target point, in meters (default: fit the layers bounding box)
       --target FLOAT x 3          Camera target point 'x,y,z', in meters (default: center of the layers bounding box)
@@ -49,6 +50,14 @@ Usage
                                   With --colormap, fraction of the lowest and of the highest points left out when fitting the colormap to the point values, so a few stray points do not squeeze the rest into one color (0: use the full range)
       --point-size FLOAT [1]      Point size, in pixels
       --ssao                      Enable screen-space ambient occlusion
+      --density TEXT:{top,side}   Instead of a 3D view, draw the density of the points projected onto the horizontal plane ('top') or onto a vertical one ('side'), one pixel per cell
+      --cell FLOAT [0.02]         With --density, size of the cells, in meters
+      --z-range FLOAT x 2         With --density, keep only points with a height in 'min,max'
+      --section FLOAT x 2         With --density side, keep only a vertical slab parallel to the image, 'depth,thickness'. The depth is the coordinate perpendicular to the image: Y for azimuth 0
+      --h-range FLOAT x 2         With --density, keep only points with an image horizontal coordinate in 'min,max'
+      --v-range FLOAT x 2         With --density, keep only points with an image vertical coordinate in 'min,max'
+      --vertical-exaggeration FLOAT [1]
+                                  With --density side, factor to enlarge the vertical axis
 
 
 Example usage
@@ -90,7 +99,37 @@ Top view with an orthographic camera:
 
     mm-render myMap.mm -o top.png --elevation 90 --fov 0
 
+.. _mm-render_density:
+
+Point density projections
+=========================
+
+With ``--density``, the image is the same as that of the **Density projection** window of
+:ref:`mm-viewer <app_mm-viewer>`: a 2D histogram of the points of the given layers, darker where
+denser. Seen from above, a map looks like a floor plan; from a side, sloping floors and doubled
+or thick surfaces are easy to spot.
+
+Floor plan, with the walls turned to the image axes:
+
+.. code-block:: bash
+
+    mm-render myMap.mm -o plan.png --density top --azimuth 25 --cell 0.05
+
+Side view (XZ plane), and a section 2 m thick of the plane YZ at x=10 m (with an azimuth of 90
+degrees the depth coordinate is -X):
+
+.. code-block:: bash
+
+    mm-render myMap.mm -o side.png --density side
+    mm-render myMap.mm -o section.png --density side --azimuth 90 --section=-10,2 --z-range=-1,8
+
+The program prints the pixel size and the coordinates of the top-left corner of the image, in
+meters, to add axes or a scale bar to a figure. The image is limited to 8192 pixels per side and
+16.7 Mpixels: a larger one gets larger cells. A few stray points far away can make that happen,
+so limit the image with ``--h-range`` and ``--v-range``. Layers without points are skipped, and the
+options of the 3D camera cannot be used together with ``--density``.
+
 .. note::
 
-   Rendering uses an off-screen OpenGL context (EGL), so it works on headless machines
+   3D rendering uses an off-screen OpenGL context (EGL), so it works on headless machines
    and over SSH, as long as an OpenGL driver (or Mesa's software renderer) is available.
