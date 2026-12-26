@@ -28,8 +28,10 @@
 #include <mrpt/random/RandomGenerators.h>
 #include <mrpt/typemeta/TEnumType.h>
 
+#include <array>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -56,7 +58,12 @@ std::vector<Voxel> voxelize(const std::vector<TPoint3Df>& pts, std::size_t minPo
     std::map<std::tuple<int, int, int>, std::size_t> numberOf;
     std::vector<Voxel>                               all;
 
-    const auto idx = [](float v) { return static_cast<int>(std::floor(v / VOXEL)); };
+    // Coordinates that are not finite go to the lowest index:
+    const auto idx = [](float v)
+    {
+        return std::isfinite(v) ? static_cast<int>(std::floor(v / VOXEL))
+                                : std::numeric_limits<int>::min();
+    };
 
     for (std::size_t i = 0; i < pts.size(); i++)
     {
@@ -366,6 +373,72 @@ void testVoxels(
     std::cout << "[FilterDecimateVoxels] " << name << ": OK\n";
 }
 
+/** One filter for several clouds, initialized only once: nothing may be left between them */
+void testVoxelsReused(const std::vector<std::vector<TPoint3Df>>& clouds)
+{
+    for (const auto method : AVERAGE_METHODS)
+    {
+        mp2p_icp_filters::FilterDecimateVoxels filter;
+        filter.initialize(voxelsParams(method));
+
+        for (const auto& pts : clouds)
+        {
+            mp2p_icp::metric_map_t m;
+            m.layers["raw"] = toIndexedCloud(pts);
+            filter.filter(m);
+            assertSame(m, referenceVoxels(pts, method, 0, {}));
+        }
+    }
+    std::cout << "[FilterDecimateVoxels] initialized once for all clouds: OK\n";
+}
+
+/** Points that are not finite have voxels of their own, and do not change the other ones */
+void testVoxelsNotFinite(std::vector<TPoint3Df> pts)
+{
+    constexpr float INF   = std::numeric_limits<float>::infinity();
+    constexpr float NaN   = std::numeric_limits<float>::quiet_NaN();
+    std::size_t     count = 0;
+    for (std::size_t i = 0; i < pts.size(); i += 50)
+    {
+        const float bad                = std::array<float, 3>{NaN, INF, -INF}[count % 3];
+        auto&       pt                 = pts[i];
+        (count % 2 == 0 ? pt.x : pt.z) = bad;
+        count++;
+    }
+
+    for (const auto method : AVERAGE_METHODS)
+    {
+        mp2p_icp::metric_map_t m;
+        m.layers["raw"] = toIndexedCloud(pts);
+        mp2p_icp_filters::FilterDecimateVoxels filter;
+        filter.initialize(voxelsParams(method));
+        filter.filter(m);
+
+        const auto  out      = outputOf(m);
+        const auto  expected = referenceVoxels(pts, method, 0, {});
+        const auto& index =
+            *m.layer<mrpt::maps::CPointsMap>("out")->getPointsBufferRef_float_field(INTENSITY);
+
+        std::size_t notFinite = 0;
+        ASSERT_EQUAL_(out.size(), expected.size());
+        for (std::size_t i = 0; i < out.size(); i++)
+        {
+            const auto& e = expected[i].pt;
+            if (!std::isfinite(e.x) || !std::isfinite(e.y) || !std::isfinite(e.z))
+            {
+                // No point is the closest one to such an average, so the choice is not checked.
+                notFinite++;
+                continue;
+            }
+            ASSERT_(out[i] == e);
+            ASSERT_EQUAL_(index[i], expected[i].index);
+        }
+        ASSERT_GT_(notFinite, 0U);
+        ASSERT_GT_(out.size(), notFinite);
+    }
+    std::cout << "[FilterDecimateVoxels] points that are not finite: OK\n";
+}
+
 /** The output goes after the points that its layer already has, and after those of the input
  *  layers which are too small to be decimated. Only one layer can be decimated. */
 void testVoxelsSeveralLayers(const std::vector<TPoint3Df>& pts, const std::vector<TPoint3Df>& few)
@@ -415,44 +488,47 @@ void testVoxelsSeveralLayers(const std::vector<TPoint3Df>& pts, const std::vecto
 
 /** Each cloud replaces the former one, also without clear() */
 void testGrid(
-    mp2p_icp_filters::PointCloudToVoxelGridAverage& grid, const std::vector<TPoint3Df>& pts)
+    mp2p_icp_filters::PointCloudToVoxelGridAverage& grid, const std::vector<TPoint3Df>& pts,
+    bool findClosest)
 {
     using Grid = mp2p_icp_filters::PointCloudToVoxelGridAverage;
 
-    const auto pc     = toIndexedCloud(pts);
     const auto voxels = voxelize(pts, 1);
 
-    for (const bool findClosest : {true, false})
-    {
-        grid.processPointCloud(*pc, findClosest);
-        ASSERT_EQUAL_(grid.size(), voxels.size());
+    grid.processPointCloud(*toIndexedCloud(pts), findClosest);
+    ASSERT_EQUAL_(grid.size(), voxels.size());
 
-        std::size_t n = 0;
-        grid.visit_voxels(
-            [&](const Grid::indices_t& idx, const Grid::voxel_t& vxl)
+    std::size_t n = 0;
+    grid.visit_voxels(
+        [&](const Grid::indices_t& idx, const Grid::voxel_t& vxl)
+        {
+            const auto& v = voxels.at(n++);
+            ASSERT_(v.key == std::make_tuple(idx.cx_, idx.cy_, idx.cz_));
+            ASSERT_EQUAL_(vxl.pointCount, v.points.size());
+            ASSERT_(vxl.average == averageOf(pts, v));
+            if (findClosest)
             {
-                const auto& v = voxels.at(n++);
-                ASSERT_(v.key == std::make_tuple(idx.cx_, idx.cy_, idx.cz_));
-                ASSERT_EQUAL_(vxl.pointCount, v.points.size());
-                ASSERT_(vxl.average == averageOf(pts, v));
-                if (findClosest)
-                {
-                    ASSERT_EQUAL_(vxl.closestToAverageIdx, closestToAverage(pts, v));
-                }
-            });
-        ASSERT_EQUAL_(n, voxels.size());
-    }
+                ASSERT_EQUAL_(vxl.closestToAverageIdx, closestToAverage(pts, v));
+            }
+        });
+    ASSERT_EQUAL_(n, voxels.size());
 }
 
 void testGridReuse(const std::vector<TPoint3Df>& pts, const std::vector<TPoint3Df>& few)
 {
     mp2p_icp_filters::PointCloudToVoxelGridAverage grid;
     grid.setConfiguration(VOXEL);
-    testGrid(grid, few);
-    testGrid(grid, pts);
-    testGrid(grid, few);
-    testGrid(grid, {});
-    testGrid(grid, pts);
+
+    // The closest points are asked for several times in a row, and also after not doing it:
+    for (const bool findClosest : {true, false, true})
+    {
+        testGrid(grid, few, findClosest);
+        testGrid(grid, pts, findClosest);
+        testGrid(grid, pts, findClosest);
+        testGrid(grid, few, findClosest);
+        testGrid(grid, {}, findClosest);
+        testGrid(grid, pts, findClosest);
+    }
 
     grid.clear();
     ASSERT_EQUAL_(grid.size(), 0U);
@@ -480,7 +556,8 @@ int main()
     {
         mrpt::random::getRandomGenerator().randomize(1234);
 
-        // The same objects for all clouds: their buffers are reused between calls.
+        // The same objects for all clouds. Only the first one keeps its buffers when it is
+        // initialized again; for the second one, see testVoxelsReused().
         mp2p_icp_filters::FilterDecimateAdaptive adaptive;
         mp2p_icp_filters::FilterDecimateVoxels   voxels;
 
@@ -496,12 +573,15 @@ int main()
             testVoxels(voxels, pts, name);
         }
 
-        const auto& dense = clouds.at(0).second;
-        const auto& small = clouds.at(2).second;
+        const auto& dense  = clouds.at(0).second;
+        const auto& sparse = clouds.at(1).second;
+        const auto& small  = clouds.at(2).second;
+        const auto& dense2 = clouds.at(3).second;
 
         testVoxels(voxels, {}, "empty cloud");
         testVoxels(voxels, {{-1.2f, 3.4f, 5.6f}}, "one point");
-        testVoxels(voxels, dense, "dense, after the smallest ones");
+        testVoxelsReused({small, dense, dense2, dense2, sparse, {}, dense, small});
+        testVoxelsNotFinite(dense);
         testVoxelsSeveralLayers(dense, small);
         testGridReuse(dense, small);
     }
