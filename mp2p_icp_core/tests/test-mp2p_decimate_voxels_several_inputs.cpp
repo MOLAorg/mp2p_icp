@@ -35,11 +35,16 @@ constexpr float  SMALL_X    = 1000.0f;
 mp2p_icp_filters::FilterDecimateVoxels makeFilter(
     const std::vector<std::string>& inputs, const std::string& output, const std::string& method)
 {
-    mrpt::containers::yaml p     = mrpt::containers::yaml::Map();
-    p["input_pointcloud_layer"]  = mrpt::containers::yaml::Sequence({inputs.at(0), inputs.at(1)});
-    p["output_pointcloud_layer"] = output;
-    p["voxel_filter_resolution"] = 5.0;
-    p["decimate_method"]         = "DecimateMethod::" + method;
+    mrpt::containers::yaml p      = mrpt::containers::yaml::Map();
+    mrpt::containers::yaml layers = mrpt::containers::yaml::Sequence();
+    for (const auto& name : inputs)
+    {
+        layers.push_back(name);
+    }
+    p["input_pointcloud_layer"]         = layers;
+    p["output_pointcloud_layer"]        = output;
+    p["voxel_filter_resolution"]        = 5.0;
+    p["decimate_method"]                = "DecimateMethod::" + method;
     p["minimum_input_points_to_filter"] = 50;
 
     mp2p_icp_filters::FilterDecimateVoxels filter;
@@ -118,13 +123,25 @@ void testInputsWithDifferentFields()
     mp2p_icp::metric_map_t map;
     map.layers["a"] = a;
     map.layers["b"] = b;
-    makeFilter({"a", "b"}, "out", "FirstPoint").filter(map);
+
+    // And another input with points only in voxels that are taken already, so none is selected:
+    auto c = mrpt::maps::CGenericPointsMap::Create();
+    c->registerField_double("range");
+    for (size_t i = 0; i < 100; i++)
+    {
+        c->insertPointFast(2.5f, 0.5f, 0.5f);
+        c->insertPointField_double("range", 1.0);
+    }
+    map.layers["c"] = c;
+    makeFilter({"a", "b", "c"}, "out", "FirstPoint").filter(map);
 
     const auto out = map.point_layer("out");
     ASSERT_EQUAL_(out->size(), numVoxels);
     const auto* intensity = out->getPointsBufferRef_float_field("intensity");
     const auto* ring      = out->getPointsBufferRef_uint16_field("ring");
-    ASSERT_(intensity && ring);
+    const auto* range     = out->getPointsBufferRef_double_field("range");
+    ASSERT_(intensity && ring && range);
+    ASSERT_EQUAL_(range->size(), numVoxels);
     ASSERT_EQUAL_(intensity->size(), numVoxels);
     ASSERT_EQUAL_(ring->size(), numVoxels);
     for (size_t k = 0; k < numVoxels; k++)
@@ -134,6 +151,7 @@ void testInputsWithDifferentFields()
         const bool  isA = i % 2 == 0;
         ASSERT_EQUAL_((*intensity)[k], isA ? x : 0.0f);
         ASSERT_EQUAL_((*ring)[k], static_cast<uint16_t>(isA ? 0 : i));
+        ASSERT_EQUAL_((*range)[k], 0.0);
     }
 }
 }  // namespace
@@ -148,6 +166,10 @@ int main()
             testSmallInputAddedToOutput({"small", "raw"}, method);
             testSmallInputAddedToOutput({"raw", "small"}, method);
         }
+        // The same input twice:
+        testSmallInputAddedToOutput({"raw", "raw", "small"}, "FirstPoint");
+        testSmallInputAddedToOutput({"small", "raw", "raw"}, "FirstPoint");
+
         testInputsWithDifferentFields();
     }
     catch (const std::exception& e)

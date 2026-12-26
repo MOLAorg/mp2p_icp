@@ -202,12 +202,16 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
         {
             for (size_t mapIdx = 0; mapIdx < pcPtrs.size(); mapIdx++)
             {
-                if (pcPtrs[mapIdx] == outPc.get() && !isSmall(inputSizes[mapIdx]))
+                if (pcPtrs[mapIdx] != outPc.get() || isSmall(inputSizes[mapIdx]))
+                {
+                    continue;
+                }
+                if (!originalOfOutput)  // The same input may be given more than once
                 {
                     originalOfOutput = std::dynamic_pointer_cast<mrpt::maps::CPointsMap>(
                         outPc->duplicateGetSmartPtr());
-                    pcPtrs[mapIdx] = originalOfOutput.get();
                 }
+                pcPtrs[mapIdx] = originalOfOutput.get();
             }
         }
 
