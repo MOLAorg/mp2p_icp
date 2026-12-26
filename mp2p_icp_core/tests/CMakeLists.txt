@@ -91,7 +91,7 @@ mp2p_add_test(mp2p_optimize_with_prior)
 mp2p_add_test(mp2p_optimize_prior_referenced_kernel)
 mp2p_add_test(mp2p_robust_kernel_scale)
 
-# The solver must give the same bits regardless of how TBB partitions the
+# The solver and the covariance must give the same bits regardless of how TBB partitions the
 # pairing ranges, so this one drives the worker count itself and therefore
 # links TBB directly (the library links it privately).
 mp2p_add_test(mp2p_solver_determinism)
@@ -144,6 +144,7 @@ mp2p_add_test(mp2p_FilterDecimate EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_FilterDecimateAdaptive EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_FilterDecimateRangeAdaptive EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_FilterDecimateVoxels EXTRA_LIBS mp2p_icp_filters)
+mp2p_add_test(mp2p_FilterDecimate_vs_reference EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_FilterDeskew_in_place EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_RotatingIndexDecimation EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_FilterEdgesPlanes EXTRA_LIBS mp2p_icp_filters)
@@ -169,6 +170,7 @@ mp2p_add_test(mp2p_FilterTransformPointCloud EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_FilterTraversability EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_FilterVoxelSOR EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_voxel_grid_indexing EXTRA_LIBS mp2p_icp_filters)
+mp2p_add_test(mp2p_VoxelNumbering EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_generator EXTRA_LIBS mp2p_icp_filters)
 mp2p_add_test(mp2p_PointCloudRobustRange EXTRA_LIBS mp2p_icp_filters)
 
