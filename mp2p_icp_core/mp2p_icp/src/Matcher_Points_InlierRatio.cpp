@@ -86,6 +86,11 @@ void Matcher_Points_InlierRatio::implMatchOneLayer(
             ms.localPairedBitField.point_layers.at(localName)[localIdx])
             continue;  // skip, already paired.
 
+        if (!tl.isFinite(i))
+        {
+            continue;
+        }
+
         // For speed-up:
         const float lx = tl.x_locals[i], ly = tl.y_locals[i], lz = tl.z_locals[i];
 

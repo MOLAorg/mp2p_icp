@@ -147,6 +147,11 @@ void Matcher_Adaptive::implMatchOneLayer(
             continue;
         }
 
+        if (!tl.isFinite(i))
+        {
+            continue;
+        }
+
         const float lx = tl.x_locals[i], ly = tl.y_locals[i], lz = tl.z_locals[i];
 
         // Use a KD-tree to look for the nearnest neighbor(s) of
