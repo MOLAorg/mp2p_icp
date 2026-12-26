@@ -61,7 +61,9 @@ void PointCloudToVoxelGridAverage::processPointCloud(
 
     const std::size_t nPts = xs.size();
 
+    // Emptied first, so that a failure below leaves an empty grid:
     auto& voxels = impl_->voxels;
+    voxels.clear();
 
     impl_->numbering.run(xs.data(), ys.data(), zs.data(), nPts, resolution_);
     const auto& voxelOfPoint = impl_->numbering.voxelOfPoint();
