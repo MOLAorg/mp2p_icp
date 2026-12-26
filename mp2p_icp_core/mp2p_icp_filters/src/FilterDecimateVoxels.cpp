@@ -200,7 +200,9 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
                 outPc->prepareForInsertPointsFrom(*pcPtrs[mapIdx]);
             mp2p_icp::warn_on_field_padding_mismatch(*pcPtrs[mapIdx], *outPc, *this);
 
-            for (size_t i = 0; i < xs.size(); i++)
+            // The number of points before adding any, since the output may be this same layer:
+            const size_t nInput = xs.size();
+            for (size_t i = 0; i < nInput; i++)
             {
                 if (params.flatten_to.has_value())
                 {
