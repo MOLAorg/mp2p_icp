@@ -26,6 +26,11 @@
 #include <mrpt/math/ops_containers.h>  // dotProduct
 #include <mrpt/random/RandomGenerators.h>
 
+#include <cstdint>
+#include <vector>
+
+#include "append_points.h"
+
 IMPLEMENTS_MRPT_OBJECT(FilterDecimateVoxels, mp2p_icp_filters::FilterBase, mp2p_icp_filters)
 
 using namespace mp2p_icp_filters;
@@ -326,6 +331,9 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
         outPc->registerPointFieldsFrom(pc);
         auto ctx = outPc->prepareForInsertPointsFrom(pc);
 
+        // The points to copy to the output, once all are known:
+        std::vector<uint32_t> selected;
+
         grid.visit_voxels(
             [&](const PointCloudToVoxelGridAverage::indices_t& idx,
                 const PointCloudToVoxelGridAverage::voxel_t&   vxl)
@@ -364,7 +372,7 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
                 }
                 else if (keepClosestPoint)
                 {
-                    outPc->insertPointFrom(vxl.closestToAverageIdx, ctx);
+                    selected.push_back(vxl.closestToAverageIdx);
                 }
                 else
                 {
@@ -373,6 +381,7 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
                         vxl.average.z);
                 }
             });
+        internal::appendPoints(*outPc, ctx, selected);
     }
     else if (!pcPtrs.empty())
     {

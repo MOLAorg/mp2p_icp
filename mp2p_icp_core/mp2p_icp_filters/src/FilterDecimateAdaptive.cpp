@@ -33,6 +33,7 @@
 #include <optional>
 
 #include "VoxelNumbering.h"
+#include "append_points.h"
 
 IMPLEMENTS_MRPT_OBJECT(FilterDecimateAdaptive, mp2p_icp_filters::FilterBase, mp2p_icp_filters)
 
@@ -354,9 +355,15 @@ void FilterDecimateAdaptive::filter(mp2p_icp::metric_map_t& inOut) const
 
         bool anyInsertInTheRound = false;
 
+        // The points to copy to the output, once all are known:
+        std::vector<uint32_t> selected;
+        selected.reserve(std::min<size_t>(pointCountTarget, pc.size()));
+
+        // For DecimateMethod::VoxelAverage only: their new coordinates.
+        std::vector<mrpt::math::TPoint3Df> averages;
+
         std::size_t i_frac = 0;
-        // The output layer may already hold points: the budget is for the new ones.
-        while (outPc->size() - sizeBefore < pointCountTarget)
+        while (selected.size() < pointCountTarget)
         {
             std::size_t i = i_frac >> FRACTIONARY_BIT_COUNT;
 
@@ -383,11 +390,10 @@ void FilterDecimateAdaptive::filter(mp2p_icp::metric_map_t& inOut) const
                 {
                     // These two methods summarize the whole voxel, so each one
                     // can only ever emit one point:
-                    outPc->insertPointFrom(ith.representativeIdx, ctx);
+                    selected.push_back(ith.representativeIdx);
                     if (_.decimate_method == DecimateMethod::VoxelAverage)
                     {
-                        outPc->setPointFast(
-                            outPc->size() - 1, ith.average.x, ith.average.y, ith.average.z);
+                        averages.push_back(ith.average);
                     }
                     ith.exhausted = true;
                 }
@@ -397,7 +403,7 @@ void FilterDecimateAdaptive::filter(mp2p_icp::metric_map_t& inOut) const
                     // startOffset (0 unless picking at random):
                     const uint32_t k = (ith.startOffset + ith.nextIdx++) % ith.pointCount;
 
-                    outPc->insertPointFrom(pointOfVoxel(ith, k), ctx);
+                    selected.push_back(pointOfVoxel(ith, k));
 
                     if (ith.nextIdx >= ith.pointCount)
                     {
@@ -408,6 +414,12 @@ void FilterDecimateAdaptive::filter(mp2p_icp::metric_map_t& inOut) const
             }
 
             i_frac += voxelIdxIncrement_frac;
+        }
+
+        internal::appendPoints(*outPc, ctx, selected);
+        for (size_t j = 0; j < averages.size(); j++)
+        {
+            outPc->setPointFast(sizeBefore + j, averages[j].x, averages[j].y, averages[j].z);
         }
 
         // A stride above 1 means the budget is binding: only one in
