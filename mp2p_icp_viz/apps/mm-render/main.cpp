@@ -227,9 +227,9 @@ void render_density(const mp2p_icp::metric_map_t& mm, const std::vector<std::str
         std::cout << "[mm-render] Cells enlarged to keep the image within its maximum size\n";
     }
 
-    // What is needed to draw axes or a scale bar on the image. The coordinates may be large ones,
-    // e.g. of a map in UTM:
-    std::cout << std::fixed << std::setprecision(4);
+    // What is needed to draw axes or a scale bar on the image. Enough digits for large coordinates
+    // (e.g. of a map in UTM) and for small pixels:
+    std::cout << std::setprecision(10);
     std::cout << "[mm-render] Points: " << r.numPoints << "\n"
               << "[mm-render] Pixel size [m]: " << r.cellH << " (horizontal) x " << r.cellV
               << " (vertical)\n"
