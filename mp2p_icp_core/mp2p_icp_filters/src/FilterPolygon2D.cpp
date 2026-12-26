@@ -124,7 +124,9 @@ void FilterPolygon2D::filter(mp2p_icp::metric_map_t& inOut) const
         ctxOutside = outsidePc->prepareForInsertPointsFrom(pc);
     }
 
-    for (size_t i = 0; i < xs.size(); i++)
+    // The number of points before adding any, since an output may be the input layer:
+    const size_t nInput = xs.size();
+    for (size_t i = 0; i < nInput; i++)
     {
         const bool isInsideZ = (zs[i] >= params.z_min) && (zs[i] <= params.z_max);
 

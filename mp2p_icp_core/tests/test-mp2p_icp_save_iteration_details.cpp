@@ -32,6 +32,10 @@
 #include <iostream>
 #include <new>
 
+#if defined(MP2P_HAS_TBB)
+#include <tbb/global_control.h>
+#endif
+
 // Allocations made through the global operator new that are still alive: a
 // leak from inside the library shows up here without needing a sanitizer.
 namespace
@@ -90,6 +94,12 @@ quality:
 
 void test_save_iteration_details()
 {
+#if defined(MP2P_HAS_TBB)
+    // Without worker threads: they allocate memory for themselves, and release that of their last
+    // tasks at any later moment, so the live allocations could not be counted.
+    const tbb::global_control oneThread(tbb::global_control::max_allowed_parallelism, 1);
+#endif
+
     auto [icp, params] =
         mp2p_icp::icp_pipeline_from_yaml(mrpt::containers::yaml::FromText(PIPELINE));
     ASSERT_(params.saveIterationDetails);
