@@ -21,6 +21,8 @@
 # correct alignments too (e.g. from 0.2 to 0.9 for correct loop closures
 # between LiDAR scans or submaps, depending on their overlap): compare qualities
 # of candidate alignments of the same pair, rather than against a fixed value.
+# Points that are not finite (e.g. NaN) are not counted, so the quality does not
+# tell how complete a cloud is.
 #
 class_name: mp2p_icp::ICP
 
