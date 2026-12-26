@@ -318,8 +318,7 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
         const bool keepClosestPoint = params.decimate_method == DecimateMethod::ClosestToAverage;
 
         auto& grid = filter_grid_average_.value();
-        grid.setConfiguration(params.voxel_filter_resolution, params.use_tsl_robin_map);
-        grid.clear();
+        grid.setConfiguration(params.voxel_filter_resolution);
 
         // The point closest to the average is also needed for VoxelAverage:
         // its per-point fields (intensity, color, ...) are the ones carried over.
