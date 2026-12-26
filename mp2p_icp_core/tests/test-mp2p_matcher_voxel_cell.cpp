@@ -33,8 +33,11 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
+#include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace
@@ -606,6 +609,60 @@ void test_point_covs_scan_side()
     std::cout << "test_point_covs_scan_side: OK\n";
 }
 
+// Points that are not finite cannot be paired, so they do not count as potential
+// pairings. The others keep their indices and their own covariances.
+void test_invalid_points_are_not_counted()
+{
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float inf = std::numeric_limits<float>::infinity();
+
+    auto map = std::make_shared<TestCellMap>();
+    map->addPlane({0.25f, 0.25f, 0.25f}, {0, 0, 1}, 0.0f);
+
+    auto                                 scan   = mrpt::maps::CGenericPointsMap::Create();
+    constexpr std::array<const char*, 6> fields = {"cov_xx", "cov_xy", "cov_xz",
+                                                   "cov_yy", "cov_yz", "cov_zz"};
+    for (const char* f : fields)
+    {
+        scan->registerField_float(f);
+    }
+    const auto addPoint = [&](const mrpt::math::TPoint3Df& p, float var)
+    {
+        scan->insertPointFast(p.x, p.y, p.z);
+        for (size_t k = 0; k < fields.size(); k++)
+        {
+            scan->insertPointField_float(fields[k], (k == 0 || k == 3 || k == 5) ? var : 0.0f);
+        }
+    };
+    addPoint({nan, nan, nan}, 0.5f);
+    addPoint({0.10f, 0.20f, 0.25f}, 0.01f);
+    addPoint({nan, 0.20f, 0.20f}, 0.5f);
+    addPoint({0.20f, inf, 0.20f}, 0.5f);
+    addPoint({0.20f, 0.20f, nan}, 0.5f);
+    addPoint({0.30f, 0.20f, 0.25f}, 0.04f);
+    addPoint({3.00f, 3.00f, 3.00f}, 0.04f);  // valid, but out of the map
+
+    for (const std::string side : {"points", "point_covs"})
+    {
+        const auto out = runMatcher(makeMatcher("scan_side: " + side + "\n"), map, scan);
+        ASSERT_EQUAL_(out.potential_pairings, 3U);
+        ASSERT_EQUAL_(out.paired_cov2cov.size(), 2U);
+        ASSERT_EQUAL_(out.paired_cov2cov[0].local_idx, 1U);
+        ASSERT_EQUAL_(out.paired_cov2cov[1].local_idx, 5U);
+
+        if (side == "point_covs")
+        {
+            // The variance of each point, along the normal:
+            for (const auto& [i, var] : {std::make_pair(0, 0.01), std::make_pair(1, 0.04)})
+            {
+                const double expected = 1.0 / (var + SIGMA * SIGMA) + DELTA;
+                ASSERT_NEAR_(out.paired_cov2cov[i].cov_inv(2, 2), expected, 1e-3 * expected);
+            }
+        }
+    }
+    std::cout << "test_invalid_points_are_not_counted: OK\n";
+}
+
 // An empty map of cells is not an error, and its missing pairings are not
 // counted as failed ones.
 void test_empty_map_is_skipped()
@@ -731,6 +788,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
         test_thin_cells_pair_count();
         test_gaussian_weight();
         test_wrong_layers_throw();
+        test_invalid_points_are_not_counted();
         test_empty_map_is_skipped();
         test_paired_ratio_ignores_immature_cells();
         test_point_covs_scan_side();

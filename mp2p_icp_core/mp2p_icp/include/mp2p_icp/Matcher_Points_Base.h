@@ -116,6 +116,10 @@ class Matcher_Points_Base : public Matcher
     static TransformedLocalPointCloud transform_local_to_global(
         const mrpt::maps::CPointsMap& pcLocal, const mrpt::poses::CPose3D& localPose);
 
+    /** Number of points of a cloud that are finite. The others cannot be paired, so they must not
+     * be counted in Pairings::potential_pairings. */
+    [[nodiscard]] static size_t countFinitePoints(const mrpt::maps::CPointsMap& pc);
+
    protected:
     bool impl_match(
         const metric_map_t& pcGlobal, const metric_map_t& pcLocal,

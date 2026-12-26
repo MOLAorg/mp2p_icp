@@ -63,7 +63,7 @@ void Matcher_Points_DistanceThreshold::implMatchOneLayer(
     const mrpt::maps::NearestNeighborsCapable& nnGlobal =
         *mp2p_icp::MapToNN(pcGlobalMap, true /*throw if cannot convert*/);
 
-    out.potential_pairings += pcLocal.size() * pairingsPerPoint;
+    out.potential_pairings += countFinitePoints(pcLocal) * pairingsPerPoint;
 
     // Empty maps?  Nothing to do
     if (pcGlobalMap.isEmpty() || pcLocal.empty())
