@@ -58,7 +58,14 @@ void check(VoxelNumbering& vn, const Cloud& c, float resolution, const char* nam
     std::vector<key_t>                 keys;
     std::vector<std::vector<uint32_t>> pointsOf;
 
-    const auto idx = [&](float v) { return static_cast<int32_t>(std::floor(v / resolution)); };
+    const auto idx = [&](float v)
+    {
+        const double q = std::floor(v / resolution);
+        // Also false for NaN:
+        const bool fits =
+            q >= std::numeric_limits<int32_t>::min() && q <= std::numeric_limits<int32_t>::max();
+        return fits ? static_cast<int32_t>(q) : std::numeric_limits<int32_t>::min();
+    };
 
     vn.run(c.x.data(), c.y.data(), c.z.data(), c.x.size(), resolution);
     ASSERT_EQUAL_(vn.voxelOfPoint().size(), c.x.size());
@@ -170,17 +177,20 @@ int main()
             check(vn, c, 1.0f, "distant voxels");
         }
 
-        // Coordinates below the lowest index, among normal ones:
+        // Coordinates that are not finite, or do not fit in an index, among normal ones:
         {
             constexpr float INF = std::numeric_limits<float>::infinity();
+            constexpr float NaN = std::numeric_limits<float>::quiet_NaN();
 
             Cloud c = randomCloud(300, 5.0f);
-            for (const float v : {-INF, -1e20f, -3e9f, -2147483648.0f, -2147483520.0f})
+            for (const float v :
+                 {-INF, -1e20f, -3e9f, -2147483648.0f, -2147483520.0f, 2147483520.0f, 2147483648.0f,
+                  3e9f, INF, NaN})
             {
                 c.add(v, 1.0f, 1.0f);
                 c.add(1.0f, v, v);
             }
-            check(vn, c, 1.0f, "below the lowest index");
+            check(vn, c, 1.0f, "out of range");
         }
 
         // A line of voxels, visited back and forth:
