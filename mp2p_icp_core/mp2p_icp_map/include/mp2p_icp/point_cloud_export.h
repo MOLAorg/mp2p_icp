@@ -39,7 +39,7 @@ struct ply_export_options_t
     bool binary = false;
 
     /** Fields to export, in this order. If empty, all fields are exported:
-     *  x, y, z, then the float, double, uint16 and uint8 fields. The
+     *  x, y, z, then the float, double, uint16, uint8 and uint32 fields. The
      *  color_{r,g,b} and color_{rf,gf,bf} fields are written with the standard
      *  PLY names red, green, blue. */
     std::vector<std::string> fields;
@@ -114,8 +114,8 @@ struct txt_export_options_t
     bool header = true;
 
     /** Fields to export, in this order. If empty, all fields are exported:
-     *  x, y, z, then the float, uint16, double and uint8 fields. Requested
-     *  fields missing in the cloud are written as zeros. */
+     *  x, y, z, then the float, uint16, double, uint8 and uint32 fields.
+     *  Requested fields missing in the cloud are written as zeros. */
     std::vector<std::string> fields;
 
     /** If set, the x, y, z coordinates are transformed with this pose before

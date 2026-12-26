@@ -125,6 +125,7 @@ The tool automatically exports all point attributes, including:
 - **Custom double fields**: Exported as double properties (e.g., time, timestamps) (MRPT ≥ 2.15.3)
 - **Custom uint16 fields**: Exported as ushort properties (e.g., ring, color channels) (MRPT ≥ 2.15.3)
 - **Custom uint8 fields**: Exported as uchar properties (MRPT ≥ 2.15.3)
+- **Custom uint32 fields**: Exported as uint properties
 
 The specific fields exported depend on the point cloud type in each layer. Use ``--export-fields`` to select only the fields you need.
 

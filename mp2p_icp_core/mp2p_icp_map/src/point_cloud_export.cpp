@@ -130,7 +130,7 @@ struct FieldInfo
         DOUBLE,
         UINT16,
         UINT8,
-        INT32
+        UINT32
     } type             = FLOAT;
     const void* bufPtr = nullptr;
     size_t      size   = 0;  // size in bytes for serialization
@@ -190,6 +190,7 @@ void mp2p_icp::save_point_cloud_to_ply(
     const auto d_names   = pc.getPointFieldNames_double();
     const auto u16_names = pc.getPointFieldNames_uint16();
     const auto u8_names  = pc.getPointFieldNames_uint8();
+    const auto u32_names = pc.getPointFieldNames_uint32();
 
     // Determine which fields to export and in what order
     std::vector<std::string> fieldsToExport;
@@ -217,6 +218,10 @@ void mp2p_icp::save_point_cloud_to_ply(
             fieldsToExport.push_back(n);
         }
         for (const auto& n : u8_names)
+        {
+            fieldsToExport.push_back(n);
+        }
+        for (const auto& n : u32_names)
         {
             fieldsToExport.push_back(n);
         }
@@ -271,6 +276,10 @@ void mp2p_icp::save_point_cloud_to_ply(
         {
             return "uchar";
         }
+        if (contains(u32_names, fieldName))
+        {
+            return "uint";
+        }
         return "float";  // default
     };
 
@@ -294,7 +303,8 @@ void mp2p_icp::save_point_cloud_to_ply(
             FLOAT,
             DOUBLE,
             UINT16,
-            UINT8
+            UINT8,
+            UINT32
         } type = FLOAT;
 
         const void* bufPtr = nullptr;
@@ -333,6 +343,11 @@ void mp2p_icp::save_point_cloud_to_ply(
         {
             acc.type   = FieldAccessor::UINT8;
             acc.bufPtr = pc.getPointsBufferRef_uint8_field(fieldName);
+        }
+        else if (contains(u32_names, fieldName))
+        {
+            acc.type   = FieldAccessor::UINT32;
+            acc.bufPtr = pc.getPointsBufferRef_uint32_field(fieldName);
         }
         else
         {
@@ -419,6 +434,13 @@ void mp2p_icp::save_point_cloud_to_ply(
                     write_val(buf[i], "%i");
                     break;
                 }
+                case FieldAccessor::UINT32:
+                {
+                    const auto& buf =
+                        *static_cast<const mrpt::aligned_std_vector<uint32_t>*>(acc.bufPtr);
+                    write_val(buf[i], "%u");
+                    break;
+                }
                 default:
                     throw std::runtime_error("Error: unknown field type");
             }
@@ -461,6 +483,7 @@ void mp2p_icp::save_point_cloud_to_las(
     const auto d_names   = pc.getPointFieldNames_double();
     const auto u16_names = pc.getPointFieldNames_uint16();
     const auto u8_names  = pc.getPointFieldNames_uint8();
+    const auto u32_names = pc.getPointFieldNames_uint32();
 
     // Standard LAS 1.4 Point Format 8 fields
     const std::vector<std::string> standardFields = {"x",
@@ -586,6 +609,10 @@ void mp2p_icp::save_point_cloud_to_las(
                 fieldsToExport.push_back(n);
             }
         }
+        for (const auto& n : u32_names)
+        {
+            fieldsToExport.push_back(n);
+        }
     }
     else
     {
@@ -625,6 +652,10 @@ void mp2p_icp::save_point_cloud_to_las(
             case FieldInfo::UINT8:
                 info.bufPtr = pc.getPointsBufferRef_uint8_field(name);
                 info.size   = sizeof(uint8_t);
+                break;
+            case FieldInfo::UINT32:
+                info.bufPtr = pc.getPointsBufferRef_uint32_field(name);
+                info.size   = sizeof(uint32_t);
                 break;
             default:
                 return false;
@@ -732,7 +763,8 @@ void mp2p_icp::save_point_cloud_to_las(
             const bool found = setIfFound(info, f_names, fieldName, FieldInfo::FLOAT) ||
                                setIfFound(info, d_names, fieldName, FieldInfo::DOUBLE) ||
                                setIfFound(info, u16_names, fieldName, FieldInfo::UINT16) ||
-                               setIfFound(info, u8_names, fieldName, FieldInfo::UINT8);
+                               setIfFound(info, u8_names, fieldName, FieldInfo::UINT8) ||
+                               setIfFound(info, u32_names, fieldName, FieldInfo::UINT32);
             if (!found)
             {
                 std::cerr << "Warning: Extra field '" << fieldName << "' not found." << std::endl;
@@ -985,7 +1017,7 @@ void mp2p_icp::save_point_cloud_to_las(
                 case FieldInfo::UINT16:
                     dataType = 3;
                     break;
-                case FieldInfo::INT32:
+                case FieldInfo::UINT32:
                     dataType = 5;
                     break;
                 case FieldInfo::FLOAT:
@@ -1037,6 +1069,12 @@ void mp2p_icp::save_point_cloud_to_las(
             {
                 const auto& buf =
                     *static_cast<const mrpt::aligned_std_vector<uint8_t>*>(info.bufPtr);
+                return static_cast<double>(buf[i]);
+            }
+            case FieldInfo::UINT32:
+            {
+                const auto& buf =
+                    *static_cast<const mrpt::aligned_std_vector<uint32_t>*>(info.bufPtr);
                 return static_cast<double>(buf[i]);
             }
             default:
@@ -1207,6 +1245,14 @@ void mp2p_icp::save_point_cloud_to_las(
                     f.write(reinterpret_cast<const char*>(&val), sizeof(uint8_t));
                     break;
                 }
+                case FieldInfo::UINT32:
+                {
+                    const auto& buf =
+                        *static_cast<const mrpt::aligned_std_vector<uint32_t>*>(info.bufPtr);
+                    const uint32_t val = buf[i];
+                    f.write(reinterpret_cast<const char*>(&val), sizeof(uint32_t));
+                    break;
+                }
                 default:
                     break;
             }
@@ -1236,6 +1282,7 @@ void mp2p_icp::save_point_cloud_to_txt(
     const auto uint16Names = pc.getPointFieldNames_uint16();
     const auto doubleNames = pc.getPointFieldNames_double();
     const auto uint8Names  = pc.getPointFieldNames_uint8();
+    const auto uint32Names = pc.getPointFieldNames_uint32();
 
     // Determine which fields to export and in what order
     std::vector<std::string> fieldsToExport;
@@ -1244,7 +1291,8 @@ void mp2p_icp::save_point_cloud_to_txt(
     {
         // Export all fields in default order
         fieldsToExport = {"x", "y", "z"};
-        for (const auto* names : {&floatNames, &uint16Names, &doubleNames, &uint8Names})
+        for (const auto* names :
+             {&floatNames, &uint16Names, &doubleNames, &uint8Names, &uint32Names})
         {
             fieldsToExport.insert(fieldsToExport.end(), names->begin(), names->end());
         }
@@ -1280,6 +1328,7 @@ void mp2p_icp::save_point_cloud_to_txt(
             UINT16,
             DOUBLE,
             UINT8,
+            UINT32,
             MISSING
         } type = MISSING;
 
@@ -1320,6 +1369,11 @@ void mp2p_icp::save_point_cloud_to_txt(
         {
             acc.type   = FieldAccessor::UINT8;
             acc.bufPtr = pc.getPointsBufferRef_uint8_field(fieldName);
+        }
+        else if (contains(uint32Names, fieldName))
+        {
+            acc.type   = FieldAccessor::UINT32;
+            acc.bufPtr = pc.getPointsBufferRef_uint32_field(fieldName);
         }
         if (acc.type >= FieldAccessor::FLOAT && acc.bufPtr == nullptr)
         {
@@ -1380,6 +1434,11 @@ void mp2p_icp::save_point_cloud_to_txt(
                         f, "%i",
                         static_cast<int>((*static_cast<const mrpt::aligned_std_vector<uint8_t>*>(
                             acc.bufPtr))[i]));
+                    break;
+                case FieldAccessor::UINT32:
+                    mrpt::system::os::fprintf(
+                        f, "%u",
+                        (*static_cast<const mrpt::aligned_std_vector<uint32_t>*>(acc.bufPtr))[i]);
                     break;
                 default:
                     // Field not found

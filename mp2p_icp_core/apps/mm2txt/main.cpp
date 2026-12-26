@@ -202,13 +202,15 @@ void run_mm2txt()
                 const auto& uint16Fields = genxyz->uint16_fields();
                 const auto& doubleFields = genxyz->double_fields();
                 const auto& uint8Fields  = genxyz->uint8_fields();
+                const auto& uint32Fields = genxyz->uint32_fields();
 
                 for (const auto& field : selectedFields)
                 {
                     bool found =
                         (field == "x" || field == "y" || field == "z" || floatFields.count(field) ||
                          uint16Fields.count(field));
-                    found = found || doubleFields.count(field) || uint8Fields.count(field);
+                    found = found || doubleFields.count(field) || uint8Fields.count(field) ||
+                            uint32Fields.count(field);
 
                     if (!found)
                     {
@@ -227,6 +229,10 @@ void run_mm2txt()
                             std::cerr << ", " << fname;
                         }
                         for (const auto& [fname, _] : uint8Fields)
+                        {
+                            std::cerr << ", " << fname;
+                        }
+                        for (const auto& [fname, _] : uint32Fields)
                         {
                             std::cerr << ", " << fname;
                         }
