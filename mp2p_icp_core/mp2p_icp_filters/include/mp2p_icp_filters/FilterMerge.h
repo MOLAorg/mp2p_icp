@@ -25,6 +25,9 @@
 #include <mp2p_icp_filters/FilterBase.h>
 #include <mrpt/math/TPose3D.h>
 
+/** Defined if FilterMerge has the parameter `min_distance_to_target` */
+#define MP2P_ICP_HAS_MERGE_MIN_DISTANCE 1
+
 namespace mp2p_icp_filters
 {
 /** Takes an input point cloud or mrpt::maps::CVoxelMap layer and inserts it
@@ -46,6 +49,10 @@ namespace mp2p_icp_filters
  * - If `input_layer_in_local_coordinates` is `true`: input is in the vehicle
  *   frame, output is in another global frame, in which the vehicle is at pose
  *   `robot_pose`.
+ *
+ * With `min_distance_to_target`, only the points that fall where the target has
+ * none are inserted, e.g. to add to a map the surfaces that it does not hold yet
+ * without a second copy of the rest.
  *
  * \ingroup mp2p_icp_filters_grp
  */
@@ -76,6 +83,13 @@ class FilterMerge : public mp2p_icp_filters::FilterBase
          */
         // clang-format on
         mrpt::math::TPose3D robot_pose;
+
+        /** If larger than zero, only the points without any point of the target
+         * layer closer than this distance [m] are inserted, and if there are none
+         * the target is not touched. The points of the input are not compared with
+         * each other, and those that are not finite are dropped. The target must implement
+         * mrpt::maps::NearestNeighborsCapable. It may be a formula. */
+        double min_distance_to_target = 0;
     };
 
     /** Algorithm parameters */

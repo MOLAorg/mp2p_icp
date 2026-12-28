@@ -167,6 +167,7 @@ int main(int argc, char** argv)
                 const auto d_names   = pts->getPointFieldNames_double();
                 const auto u16_names = pts->getPointFieldNames_uint16();
                 const auto u8_names  = pts->getPointFieldNames_uint8();
+                const auto u32_names = pts->getPointFieldNames_uint32();
 
                 // Filter selectedFields to only include fields that exist
                 for (const auto& field : selectedFields)
@@ -217,6 +218,17 @@ int main(int argc, char** argv)
                             }
                         }
                     }
+                    if (!found)
+                    {
+                        for (const auto& n : u32_names)
+                        {
+                            if (n == field)
+                            {
+                                found = true;
+                                break;
+                            }
+                        }
+                    }
 
                     if (!found)
                     {
@@ -235,6 +247,10 @@ int main(int argc, char** argv)
                             std::cerr << ", " << fn;
                         }
                         for (const auto& fn : u8_names)
+                        {
+                            std::cerr << ", " << fn;
+                        }
+                        for (const auto& fn : u32_names)
                         {
                             std::cerr << ", " << fn;
                         }

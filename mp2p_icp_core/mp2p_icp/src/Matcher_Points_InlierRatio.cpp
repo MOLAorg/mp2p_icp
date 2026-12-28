@@ -52,7 +52,7 @@ void Matcher_Points_InlierRatio::implMatchOneLayer(
     const mrpt::maps::NearestNeighborsCapable& nnGlobal =
         *mp2p_icp::MapToNN(pcGlobalMap, true /*throw if cannot convert*/);
 
-    out.potential_pairings += pcLocal.size();
+    out.potential_pairings += countFinitePoints(pcLocal);
 
     // Empty maps?  Nothing to do
     if (pcGlobalMap.isEmpty() || pcLocal.empty())
@@ -86,6 +86,11 @@ void Matcher_Points_InlierRatio::implMatchOneLayer(
             ms.localPairedBitField.point_layers.at(localName)[localIdx])
             continue;  // skip, already paired.
 
+        if (!tl.isFinite(i))
+        {
+            continue;
+        }
+
         // For speed-up:
         const float lx = tl.x_locals[i], ly = tl.y_locals[i], lz = tl.z_locals[i];
 
@@ -118,7 +123,6 @@ void Matcher_Points_InlierRatio::implMatchOneLayer(
     // Now, keep the fraction of potential pairings according to the parameter
     // "ratio":
     const size_t nTotal = sortedPairings.size();
-    ASSERT_(nTotal > 0);
 
     const auto nKeep = mrpt::round(double(nTotal) * inliersRatio);
 

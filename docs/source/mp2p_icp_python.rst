@@ -94,8 +94,9 @@ The ``quality`` of the bundled configurations is the overlap between both clouds
 pose: the fraction of local points (decimated, in 3D) with a global point closer than
 ``ICP_QUALITY_THRESHOLD`` (default: 0.5 m in 3D, 0.1 m in 2D; set it to about the point spacing
 and noise of the data). Partial overlaps give low values for correct alignments too, so compare
-the quality of candidate alignments of the same pair rather than against a fixed value. The
-bundled configurations never abort early for a low quality (no
+the quality of candidate alignments of the same pair rather than against a fixed value. Points
+that are not finite (e.g. NaN) are not counted, so the quality does not tell how complete a cloud
+is. The bundled configurations never abort early for a low quality (no
 ``Parameters.quality_checkpoints``).
 
 Full control, with any ICP YAML configuration file (or a dict):

@@ -919,6 +919,8 @@ This uses the target layer's standard `insertObservation()` method.
 
 * **robot\_pose** (:cpp:type:`mrpt::math::TPose3D`): The pose of the robot/vehicle. Required if `input\_layer\_in\_local\_coordinates` is `true`.
 
+* **min\_distance\_to\_target** (:cpp:type:`double`, default: `0`): If larger than zero, only the points without any point of the target layer closer than this distance [m] are inserted, e.g. to add the surfaces that a map does not hold yet without a second copy of the rest. It may be a formula. The target layer must support nearest neighbor queries. The points of the input are not compared with each other, and those that are not finite are dropped.
+
 .. code-block:: yaml
 
     filters:

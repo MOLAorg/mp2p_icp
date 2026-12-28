@@ -26,7 +26,11 @@
 #include <mrpt/math/ops_containers.h>  // dotProduct
 #include <mrpt/random/RandomGenerators.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <map>
+#include <memory>
+#include <set>
 #include <vector>
 
 #include "append_points.h"
@@ -177,14 +181,44 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
 
     outPc->reserve(outPc->size() + reserveSize);
 
+    // A copy of the output layer before adding any point, only if needed:
+    mrpt::maps::CPointsMap::Ptr originalOfOutput;
+
     // Skip filtering for layers with less than
     // "minimum_input_points_to_filter":
     if (params.minimum_input_points_to_filter > 0)
     {
+        // The number of points before adding any, since the output may be one of the inputs:
+        std::vector<size_t> inputSizes;
+        for (const auto* pc : pcPtrs)
+        {
+            inputSizes.push_back(pc->size());
+        }
+
+        // An input to be decimated that is the output too must be taken as it is now, without the
+        // points of the other inputs that are added to it below:
+        const auto isSmall = [&](size_t n) { return n <= params.minimum_input_points_to_filter; };
+        if (std::any_of(inputSizes.begin(), inputSizes.end(), isSmall))
+        {
+            for (size_t mapIdx = 0; mapIdx < pcPtrs.size(); mapIdx++)
+            {
+                if (pcPtrs[mapIdx] != outPc.get() || isSmall(inputSizes[mapIdx]))
+                {
+                    continue;
+                }
+                if (!originalOfOutput)  // The same input may be given more than once
+                {
+                    originalOfOutput = std::dynamic_pointer_cast<mrpt::maps::CPointsMap>(
+                        outPc->duplicateGetSmartPtr());
+                }
+                pcPtrs[mapIdx] = originalOfOutput.get();
+            }
+        }
+
         std::vector<size_t> idxsToRemove;
         for (size_t mapIdx = 0; mapIdx < pcPtrs.size(); mapIdx++)
         {
-            if (pcPtrs[mapIdx]->size() > params.minimum_input_points_to_filter)
+            if (!isSmall(inputSizes[mapIdx]))
             {  // just proceed as standard with this large map:
                 continue;
             }
@@ -200,7 +234,7 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
                 outPc->prepareForInsertPointsFrom(*pcPtrs[mapIdx]);
             mp2p_icp::warn_on_field_padding_mismatch(*pcPtrs[mapIdx], *outPc, *this);
 
-            for (size_t i = 0; i < xs.size(); i++)
+            for (size_t i = 0; i < inputSizes[mapIdx]; i++)
             {
                 if (params.flatten_to.has_value())
                 {
@@ -248,7 +282,20 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
         std::set<PointCloudToVoxelGridSingle::indices_t, PointCloudToVoxelGridSingle::IndicesHash>
             flattenUsedBins;
 
+        // Register the fields of all the inputs before preparing the insertion of points from any
+        // of them, or those inserted before a new field appears would lack it:
+        for (const auto* pcPtr : pcPtrs)
+        {
+            if (!pcPtr->empty())
+            {
+                outPc->registerPointFieldsFrom(*pcPtr);
+            }
+        }
         std::map<const mrpt::maps::CPointsMap*, mrpt::maps::CPointsMap::InsertCtx> ctxs;
+        for (const auto* pcPtr : pcPtrs)
+        {
+            ctxs[pcPtr] = outPc->prepareForInsertPointsFrom(*pcPtr);
+        }
 
         grid.visit_voxels(
             [&](const PointCloudToVoxelGridSingle::indices_t& idx,
@@ -276,13 +323,7 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
 
                     const auto* pc = grid.sourceCloud(vxl.sourceIdx);
 
-                    auto& ctx = ctxs[pc];
-                    if (!ctx.xs_src)
-                    {
-                        outPc->registerPointFieldsFrom(*pc);
-                        ctx = outPc->prepareForInsertPointsFrom(*pc);
-                    }
-                    outPc->insertPointFrom(vxl.pointIdx, ctx);
+                    outPc->insertPointFrom(vxl.pointIdx, ctxs.at(pc));
                     // Actual flatten in "z":
                     outPc->getPointsBufferRef_float_field("z")->back() =
                         static_cast<float>(*params.flatten_to);
@@ -291,13 +332,7 @@ void FilterDecimateVoxels::filter(mp2p_icp::metric_map_t& inOut) const
                 {
                     const auto* pc = grid.sourceCloud(vxl.sourceIdx);
 
-                    auto& ctx = ctxs[pc];
-                    if (!ctx.xs_src)
-                    {
-                        outPc->registerPointFieldsFrom(*pc);
-                        ctx = outPc->prepareForInsertPointsFrom(*pc);
-                    }
-                    outPc->insertPointFrom(vxl.pointIdx, ctx);
+                    outPc->insertPointFrom(vxl.pointIdx, ctxs.at(pc));
                 }
             });
     }

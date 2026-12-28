@@ -20,14 +20,9 @@ def _assert_fields_equal(a: dict, b: dict) -> None:
         np.testing.assert_array_equal(a[k], b[k], err_msg=k)
 
 
-def _fields_without_uint32(fields: dict) -> dict:
-    # The PLY, LAS and TXT writers handle float, double, uint16 and uint8 fields.
-    return {k: v for k, v in fields.items() if v.dtype != np.uint32}
-
-
 @pytest.mark.parametrize("binary", [True, False])
 def test_ply_round_trip(tmp_path, all_fields, binary):
-    fields = _fields_without_uint32(all_fields)
+    fields = all_fields
     path = tmp_path / "cloud.ply"
     mp2p_icp.save_ply(mp2p_icp.layer_from_numpy(fields), path, binary=binary)
     header = path.read_bytes()[:400]
@@ -179,7 +174,7 @@ def test_pcd_pcl_conventions(tmp_path):
 
 
 def test_las(tmp_path, all_fields):
-    layer = mp2p_icp.layer_from_numpy(_fields_without_uint32(all_fields))
+    layer = mp2p_icp.layer_from_numpy(all_fields)
     path = tmp_path / "cloud.las"
     mp2p_icp.save_las(layer, path, system_id="pytest")
     data = path.read_bytes()
@@ -195,11 +190,12 @@ def test_las(tmp_path, all_fields):
     np.testing.assert_allclose(las.intensity, np.clip(all_fields["intensity"], 0, 65535), atol=1)
     np.testing.assert_array_equal(las.red, all_fields["color_r"].astype(np.uint16) * 256)
     np.testing.assert_array_equal(las["ring"], all_fields["ring"])
+    np.testing.assert_array_equal(las["label"], all_fields["label"])
     np.testing.assert_allclose(las.gps_time, all_fields["gps_time"])
 
 
 def test_txt(tmp_path, all_fields):
-    fields = _fields_without_uint32(all_fields)
+    fields = all_fields
     layer = mp2p_icp.layer_from_numpy(fields)
     path = tmp_path / "cloud.txt"
     mp2p_icp.save_txt(layer, path)

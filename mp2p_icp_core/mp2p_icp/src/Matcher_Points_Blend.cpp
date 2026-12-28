@@ -100,7 +100,7 @@ void Matcher_Points_Blend::implMatchOneLayer(
     const mrpt::maps::NearestNeighborsCapable& nnGlobal =
         *mp2p_icp::MapToNN(pcGlobalMap, true /*throw if cannot convert*/);
 
-    out.potential_pairings += pcLocal.size();
+    out.potential_pairings += countFinitePoints(pcLocal);
 
     // Empty maps?  Nothing to do
     if (pcGlobalMap.isEmpty() || pcLocal.empty())
@@ -201,6 +201,11 @@ void Matcher_Points_Blend::implMatchOneLayer(
             ms.localPairedBitField.point_layers.at(localName)[localIdx])
         {
             return;  // skip, already paired.
+        }
+
+        if (!tl.isFinite(i))
+        {
+            return;
         }
 
         const float lx = tl.x_locals[i], ly = tl.y_locals[i], lz = tl.z_locals[i];

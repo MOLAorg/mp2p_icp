@@ -214,3 +214,24 @@ Matcher_Points_Base::TransformedLocalPointCloud Matcher_Points_Base::transform_l
     return r;
     MRPT_END
 }
+
+size_t Matcher_Points_Base::countFinitePoints(const mrpt::maps::CPointsMap& pc)
+{
+    const auto& xs = pc.getPointsBufferRef_x();
+    const auto& ys = pc.getPointsBufferRef_y();
+    const auto& zs = pc.getPointsBufferRef_z();
+
+    size_t       count   = 0;
+    const size_t nPoints = xs.size();
+    for (size_t i = 0; i < nPoints; i++)
+    {
+        const float x = xs[i];
+        const float y = ys[i];
+        const float z = zs[i];
+        if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z))
+        {
+            count++;
+        }
+    }
+    return count;
+}

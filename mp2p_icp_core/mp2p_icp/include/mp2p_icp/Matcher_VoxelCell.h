@@ -195,7 +195,8 @@ class Matcher_VoxelCell : public Matcher
         Pairings& out) const override;
 
    private:
-    /** Collects the scan entities of a local layer, according to `scan_side`. */
+    /** Collects the scan entities of a local layer, according to `scan_side`, without the points
+     *  that are not finite. */
     void collect_scan_entities(
         const mrpt::maps::CMetricMap& localLayer, const std::string& localLayerName,
         std::vector<ScanEntity>& entities) const;

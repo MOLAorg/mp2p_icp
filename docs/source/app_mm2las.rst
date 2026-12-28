@@ -103,7 +103,7 @@ Optional Standard Fields
 - **intensity**: 16-bit unsigned integer (0-65535).
 - **RGB & NIR**: 16-bit unsigned integers. RGB is required for Point Format 8.
 - **gps_time**: Double-precision floating point.
-- **scan_angle**: Scaled 16-bit integer.
+- **scan_angle**: Scaled 16-bit integer (the field of the map is in degrees).
 - **classification/user_data**: 8-bit unsigned integers.
 - **return_number/number_of_returns**: Bit-packed return information.
 

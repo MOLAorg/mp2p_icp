@@ -115,7 +115,7 @@ void Matcher_NDT_Blend::implMatchOneLayer(
     const mp2p_icp::NearestPlaneCapable& nnGlobal =
         *mp2p_icp::MapToNP(pcGlobalMap, true /*throw if cannot convert*/);
 
-    out.potential_pairings += pcLocal.size();
+    out.potential_pairings += countFinitePoints(pcLocal);
 
     // Empty maps?  Nothing to do
     if (pcGlobalMap.isEmpty() || pcLocal.empty())
@@ -183,6 +183,11 @@ void Matcher_NDT_Blend::implMatchOneLayer(
             ms.localPairedBitField.point_layers.at(localName)[localIdx])
         {
             continue;  // skip, already paired.
+        }
+
+        if (!tl.isFinite(i))
+        {
+            continue;
         }
 
         // As in Matcher_Point2Plane: global map points are not marked as used,

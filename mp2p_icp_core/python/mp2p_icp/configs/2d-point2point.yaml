@@ -16,7 +16,8 @@
 # noisy or with different densities). Set ICP_QUALITY_THRESHOLD to about the
 # point spacing and noise of the data. Partial overlaps give lower values for
 # correct alignments too: compare qualities of candidate alignments of the
-# same pair, rather than against a fixed value.
+# same pair, rather than against a fixed value. Points that are not finite (e.g.
+# NaN) are not counted, so the quality does not tell how complete a cloud is.
 #
 class_name: mp2p_icp::ICP
 

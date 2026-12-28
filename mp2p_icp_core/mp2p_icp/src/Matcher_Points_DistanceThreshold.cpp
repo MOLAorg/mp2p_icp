@@ -63,7 +63,7 @@ void Matcher_Points_DistanceThreshold::implMatchOneLayer(
     const mrpt::maps::NearestNeighborsCapable& nnGlobal =
         *mp2p_icp::MapToNN(pcGlobalMap, true /*throw if cannot convert*/);
 
-    out.potential_pairings += pcLocal.size() * pairingsPerPoint;
+    out.potential_pairings += countFinitePoints(pcLocal) * pairingsPerPoint;
 
     // Empty maps?  Nothing to do
     if (pcGlobalMap.isEmpty() || pcLocal.empty())
@@ -177,6 +177,11 @@ void Matcher_Points_DistanceThreshold::implMatchOneLayer(
                     continue;  // skip, already paired.
                 }
 
+                if (!tl.isFinite(i))
+                {
+                    continue;
+                }
+
                 // For speed-up:
                 const float lx = tl.x_locals[i], ly = tl.y_locals[i], lz = tl.z_locals[i];
 
@@ -250,6 +255,11 @@ void Matcher_Points_DistanceThreshold::implMatchOneLayer(
         if (!allowMatchAlreadyMatchedPoints_ &&
             ms.localPairedBitField.point_layers.at(localName)[localIdx])
             continue;  // skip, already paired.
+
+        if (!tl.isFinite(i))
+        {
+            continue;
+        }
 
         // For speed-up:
         const float lx = tl.x_locals[i], ly = tl.y_locals[i], lz = tl.z_locals[i];

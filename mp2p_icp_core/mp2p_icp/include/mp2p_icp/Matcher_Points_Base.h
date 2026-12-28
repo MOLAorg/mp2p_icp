@@ -22,6 +22,7 @@
 #include <mp2p_icp/Matcher.h>
 #include <mrpt/math/TPoint3D.h>
 
+#include <cmath>
 #include <cstdlib>
 #include <limits>  // std::numeric_limits
 #include <map>
@@ -100,12 +101,24 @@ class Matcher_Points_Base : public Matcher
         /** Transformed local points */
         mrpt::aligned_std_vector<float> x_locals, y_locals, z_locals;
 
+        /** Whether a transformed point is finite. Others must not be searched in the global map:
+         *  there is no closest point to them. */
+        [[nodiscard]] bool isFinite(size_t i) const
+        {
+            return std::isfinite(x_locals[i]) && std::isfinite(y_locals[i]) &&
+                   std::isfinite(z_locals[i]);
+        }
+
        private:
         static constexpr auto fMax = std::numeric_limits<float>::max();
     };
 
     static TransformedLocalPointCloud transform_local_to_global(
         const mrpt::maps::CPointsMap& pcLocal, const mrpt::poses::CPose3D& localPose);
+
+    /** Number of points of a cloud that are finite. The others cannot be paired, so they must not
+     * be counted in Pairings::potential_pairings. */
+    [[nodiscard]] static size_t countFinitePoints(const mrpt::maps::CPointsMap& pc);
 
    protected:
     bool impl_match(

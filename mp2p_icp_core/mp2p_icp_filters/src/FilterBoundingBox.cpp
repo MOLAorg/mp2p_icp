@@ -125,7 +125,9 @@ void FilterBoundingBox::filter(mp2p_icp::metric_map_t& inOut) const
     const auto& ys = pc.getPointsBufferRef_y();
     const auto& zs = pc.getPointsBufferRef_z();
 
-    for (size_t i = 0; i < xs.size(); i++)
+    // The number of points before adding any, since an output may be the input layer:
+    const size_t nInput = xs.size();
+    for (size_t i = 0; i < nInput; i++)
     {
         const bool isInside = params.bounding_box.containsPoint({xs[i], ys[i], zs[i]});
 

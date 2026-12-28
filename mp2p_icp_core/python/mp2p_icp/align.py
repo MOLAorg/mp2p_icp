@@ -99,7 +99,8 @@ def align(
         the local map in the global frame, and ``results.quality`` a value in
         [0,1] defined by the configuration (for the bundled ones, the overlap:
         the fraction of local points with a global point closer than
-        ``ICP_QUALITY_THRESHOLD``).
+        ``ICP_QUALITY_THRESHOLD``). Points that are not finite (e.g. NaN) are not
+        counted, so it does not tell how complete a cloud is.
     """
     cfg = _core.load_yaml(_resolve_config(config), variables)
     if not isinstance(cfg, dict):
