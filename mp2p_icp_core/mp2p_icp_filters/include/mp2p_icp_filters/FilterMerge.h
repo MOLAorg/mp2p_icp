@@ -25,6 +25,9 @@
 #include <mp2p_icp_filters/FilterBase.h>
 #include <mrpt/math/TPose3D.h>
 
+/** Defined if FilterMerge has the parameter `min_distance_to_target` */
+#define MP2P_ICP_HAS_MERGE_MIN_DISTANCE 1
+
 namespace mp2p_icp_filters
 {
 /** Takes an input point cloud or mrpt::maps::CVoxelMap layer and inserts it
