@@ -40,8 +40,12 @@ mrpt::maps::CPointsMap::Ptr pointsFartherThan(
     const mrpt::maps::CPointsMap& cloud, const mrpt::poses::CPose3D& pose,
     const mrpt::maps::CMetricMap& map, double distance)
 {
-    const auto& nn = *mp2p_icp::MapToNN(map, true /*throw if not implemented*/);
-    nn.nn_prepare_for_3d_queries();
+    const auto& nn         = *mp2p_icp::MapToNN(map, true /*throw if not implemented*/);
+    const bool  mapIsEmpty = map.isEmpty();
+    if (!mapIsEmpty)
+    {
+        nn.nn_prepare_for_3d_queries();
+    }
 
     auto out =
         std::dynamic_pointer_cast<mrpt::maps::CPointsMap>(cloud.GetRuntimeClass()->createObject());
@@ -65,7 +69,8 @@ mrpt::maps::CPointsMap::Ptr pointsFartherThan(
         mrpt::math::TPoint3Df closest;
         float                 distSqr = 0;
         uint64_t              id      = 0;
-        if (nn.nn_single_search(query.cast<float>(), closest, distSqr, id) && distSqr < maxSqr)
+        if (!mapIsEmpty && nn.nn_single_search(query.cast<float>(), closest, distSqr, id) &&
+            distSqr < maxSqr)
         {
             continue;
         }
@@ -168,7 +173,7 @@ void FilterMerge::filter(mp2p_icp::metric_map_t& inOut) const
         obs.pointcloud = pts;
     }
 
-    if (params.min_distance_to_target > 0 && !out->isEmpty())
+    if (params.min_distance_to_target > 0)
     {
         obs.pointcloud =
             pointsFartherThan(*obs.pointcloud, robotPose, *out, params.min_distance_to_target);

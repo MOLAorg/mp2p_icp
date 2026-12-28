@@ -201,6 +201,11 @@ void test_min_distance_to_target()
         f.params.min_distance_to_target = 0.1;
         f.filter(map);
         ASSERT_EQUAL_(map.layer<mrpt::maps::CGenericPointsMap>("target")->size(), 3 + 4);
+
+        // The same with an empty target:
+        map.layers["target"] = mrpt::maps::CGenericPointsMap::Create();
+        f.filter(map);
+        ASSERT_EQUAL_(map.layer<mrpt::maps::CGenericPointsMap>("target")->size(), NUM_POINTS);
     }
 
     // An empty target takes all the points:
