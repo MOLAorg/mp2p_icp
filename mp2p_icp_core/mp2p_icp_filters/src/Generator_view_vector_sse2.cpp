@@ -23,7 +23,7 @@
 #if defined(MP2P_HAS_SSE2)
 
 #include <emmintrin.h>  // SSE2
-#include <xmmintrin.h>  // SSE (rsqrtps)
+#include <xmmintrin.h>  // SSE
 
 #include <cmath>
 
@@ -33,13 +33,12 @@ void addViewVectors_sse2(
     float* vx, float* vy, float* vz, const float* px, const float* py, const float* pz, size_t N,
     float sx, float sy, float sz)
 {
-    const __m128 sx4   = _mm_set1_ps(sx);
-    const __m128 sy4   = _mm_set1_ps(sy);
-    const __m128 sz4   = _mm_set1_ps(sz);
-    const __m128 half4 = _mm_set1_ps(0.5f);
-    const __m128 c1p54 = _mm_set1_ps(1.5f);
+    const __m128 sx4  = _mm_set1_ps(sx);
+    const __m128 sy4  = _mm_set1_ps(sy);
+    const __m128 sz4  = _mm_set1_ps(sz);
+    const __m128 one4 = _mm_set1_ps(1.0f);
     // eps² guards against zero-length view vectors
-    const __m128 eps24 = _mm_set1_ps(1e-20f);
+    const __m128 eps4 = _mm_set1_ps(1e-20f);
 
     size_t i = 0;
     for (; i + 4 <= N; i += 4)
@@ -51,14 +50,9 @@ void addViewVectors_sse2(
         __m128 norm_sq =
             _mm_add_ps(_mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy)), _mm_mul_ps(dz, dz));
 
-        norm_sq = _mm_max_ps(norm_sq, eps24);
+        norm_sq = _mm_max_ps(norm_sq, eps4);
 
-        // Approximate reciprocal sqrt + 1 Newton-Raphson step:
-        //   y  = rsqrt_approx(x)
-        //   y' = y · (1.5 - 0.5 · x · y²)
-        const __m128 y0       = _mm_rsqrt_ps(norm_sq);
-        const __m128 inv_norm = _mm_mul_ps(
-            y0, _mm_sub_ps(c1p54, _mm_mul_ps(half4, _mm_mul_ps(norm_sq, _mm_mul_ps(y0, y0)))));
+        const __m128 inv_norm = _mm_div_ps(one4, _mm_sqrt_ps(norm_sq));
 
         _mm_storeu_ps(vx + i, _mm_mul_ps(dx, inv_norm));
         _mm_storeu_ps(vy + i, _mm_mul_ps(dy, inv_norm));
@@ -72,7 +66,7 @@ void addViewVectors_sse2(
         const float dy      = sy - py[i];
         const float dz      = sz - pz[i];
         const float nsq     = dx * dx + dy * dy + dz * dz;
-        const float inv_nrm = (nsq > 1e-20f) ? (1.0f / std::sqrt(nsq)) : 0.0f;
+        const float inv_nrm = 1.0f / std::sqrt(nsq > 1e-20f ? nsq : 1e-20f);
         vx[i]               = dx * inv_nrm;
         vy[i]               = dy * inv_nrm;
         vz[i]               = dz * inv_nrm;

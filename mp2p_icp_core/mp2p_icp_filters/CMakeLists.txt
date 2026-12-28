@@ -192,6 +192,16 @@ if(MP2P_ARCH_INTEL_COMPATIBLE)
 endif()
 
 
+# The kernels for view vectors must round alike in all processors: no fused multiply-add, even if
+# the architecture or the flags of the user allow it.
+if(NOT MSVC)
+  set_property(SOURCE
+    src/Generator.cpp
+    src/Generator_view_vector_sse2.cpp
+    src/Generator_view_vector_avx.cpp
+    APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
 if (TBB_FOUND AND MP2PICP_USE_TBB)
   target_compile_definitions(${PROJECT_NAME} PRIVATE MP2P_HAS_TBB)
   target_link_libraries(${PROJECT_NAME} PRIVATE TBB::tbb)

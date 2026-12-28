@@ -23,11 +23,20 @@
 
 #include <cstddef>  // size_t
 
+// See the note on rounding below. The other compilers get a flag for this.
+#if defined(_MSC_VER)
+#pragma fp_contract(off)
+#endif
+
 namespace mp2p_icp_filters::internal
 {
 /**
  * Fills view_x/y/z[0..N-1] with unit vectors from each point p[i] towards
  * the sensor origin (sx, sy, sz). All pointers must be valid and non-null.
+ *
+ * All the versions give exactly the same result, on any processor: they must do
+ * the same operations, all of them with an exact rounding defined by IEEE 754
+ * (so, no approximate reciprocal square root, nor fused multiply-add).
  *
  * The scalar version is always compiled into Generator.cpp.
  * The SSE2/AVX versions are compiled into their own translation units with the

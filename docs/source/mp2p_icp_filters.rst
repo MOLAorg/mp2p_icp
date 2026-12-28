@@ -659,6 +659,7 @@ Filter: `FilterDecimateVoxels`
 * **voxel\_filter\_resolution** (``float``, default: `1.0f`): Size of each voxel edge (m).
 
 * **use\_tsl\_robin\_map** (``bool``, default: `true`): Whether to use `tsl::robin_map` (faster at any cloud size) or `std::map` (slower, but with somewhat lower peak memory usage) as the container implementation.
+  It has no effect with `DecimateMethod::ClosestToAverage` and `DecimateMethod::VoxelAverage`, which use neither of them.
 
 * **minimum\_input\_points\_to\_filter** (:cpp:type:`uint32\_t`, default: `0`): If the total number of input points is less than this, all points are passed through without decimation.
 
@@ -671,6 +672,10 @@ Filter: `FilterDecimateVoxels`
   * **DecimateMethod::ClosestToAverage**: Picks the point closest to the average position of all voxel points.
   * **DecimateMethod::VoxelAverage**: Calculates and uses the average position of all voxel points (a new point), with the other per-point fields of the point closest to it.
   * **DecimateMethod::RandomPoint**: Picks one of the voxel points at random.
+
+  With `DecimateMethod::ClosestToAverage` and `DecimateMethod::VoxelAverage`, output points are sorted by the first input point of their voxels.
+  If ``flatten_to`` is used, each :math:`(x,y)` cell keeps the point of the first of its voxels in that same order.
+  With the other methods, the order is that of the container.
 
 * **minimum_points_per_voxel** (:cpp:enum:`uint32_t`, default: `0`): Minimum number of points in each voxel to use that voxel output.
   It applies to all `decimate_method` options, except `DecimateMethod::FirstPoint`.

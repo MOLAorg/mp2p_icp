@@ -411,7 +411,7 @@ void addViewVectors_scalar(
         const float dy      = sy - py[i];
         const float dz      = sz - pz[i];
         const float nsq     = dx * dx + dy * dy + dz * dz;
-        const float inv_nrm = (nsq > 1e-20f) ? (1.0f / std::sqrt(nsq)) : 0.0f;
+        const float inv_nrm = 1.0f / std::sqrt(nsq > 1e-20f ? nsq : 1e-20f);
         vx[i]               = dx * inv_nrm;
         vy[i]               = dy * inv_nrm;
         vz[i]               = dz * inv_nrm;
