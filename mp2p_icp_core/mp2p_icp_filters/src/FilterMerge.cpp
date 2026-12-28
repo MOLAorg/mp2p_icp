@@ -28,6 +28,7 @@
 #include <mrpt/obs/CObservationPointCloud.h>
 
 #include <cmath>
+#include <vector>
 
 IMPLEMENTS_MRPT_OBJECT(FilterMerge, mp2p_icp_filters::FilterBase, mp2p_icp_filters)
 
@@ -58,6 +59,10 @@ mrpt::maps::CPointsMap::Ptr pointsFartherThan(
     const auto& ys     = cloud.getPointsBufferRef_y();
     const auto& zs     = cloud.getPointsBufferRef_z();
 
+    std::vector<mrpt::math::TPoint3Df> found;
+    std::vector<float>                 foundSqr;
+    std::vector<uint64_t>              foundIds;
+
     for (size_t i = 0; i < xs.size(); i++)
     {
         if (!std::isfinite(xs[i]) || !std::isfinite(ys[i]) || !std::isfinite(zs[i]))
@@ -66,13 +71,14 @@ mrpt::maps::CPointsMap::Ptr pointsFartherThan(
         }
         const auto query = pose.composePoint(mrpt::math::TPoint3D(xs[i], ys[i], zs[i]));
 
-        mrpt::math::TPoint3Df closest;
-        float                 distSqr = 0;
-        uint64_t              id      = 0;
-        if (!mapIsEmpty && nn.nn_single_search(query.cast<float>(), closest, distSqr, id) &&
-            distSqr < maxSqr)
+        // Bounded by the distance, since there may be nothing around for meters:
+        if (!mapIsEmpty)
         {
-            continue;
+            nn.nn_radius_search(query.cast<float>(), maxSqr, found, foundSqr, foundIds, 1);
+            if (!found.empty())
+            {
+                continue;
+            }
         }
         out->insertPointFrom(i, ctx);
     }
