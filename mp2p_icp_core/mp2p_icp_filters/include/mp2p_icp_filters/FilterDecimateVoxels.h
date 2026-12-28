@@ -49,6 +49,11 @@ namespace mp2p_icp_filters
  * taken from the input point it stands for (for VoxelAverage, the one
  * closest to the average).
  *
+ * With DecimateMethod::ClosestToAverage and DecimateMethod::VoxelAverage, output
+ * points are sorted by the first input point of their voxels. If flattening, each
+ * (x,y) cell keeps the point of the first of its voxels in that same order. With
+ * the other methods, the order is that of the hash map or `std::map` in use.
+ *
  * If `minimum_input_points_to_filter` is defined, input clouds smaller than
  * that size will not be decimated at all.
  *
@@ -90,6 +95,8 @@ class FilterDecimateVoxels : public mp2p_icp_filters::FilterBase
          * tsl::robin_map (true, default), or a std::map (false).
          * tsl::robin_map is faster at any cloud size; std::map needs somewhat
          * less peak memory.
+         * It has no effect with DecimateMethod::ClosestToAverage and
+         * DecimateMethod::VoxelAverage, which do not use any of them.
          */
         bool use_tsl_robin_map = true;
 
