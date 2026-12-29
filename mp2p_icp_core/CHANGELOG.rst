@@ -2,6 +2,56 @@
 Changelog for package mp2p_icp_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Merge pull request `#203 <https://github.com/MOLAorg/mp2p_icp/issues/203>`_ from MOLAorg/fix/view-vectors-same-on-all-cpus
+  Generator: view vectors are the same on any processor
+* Merge remote-tracking branch 'origin/perf/voxel-average-order' into up203
+* Merge remote-tracking branch 'origin/develop' into up203
+* Merge pull request `#209 <https://github.com/MOLAorg/mp2p_icp/issues/209>`_ from MOLAorg/feat/filter-merge-min-distance
+  FilterMerge: option to insert only the points far from the target map
+* Merge pull request `#208 <https://github.com/MOLAorg/mp2p_icp/issues/208>`_ from MOLAorg/fix/count-only-finite-points
+  Matchers: count only the finite points as potential pairings
+* Merge pull request `#206 <https://github.com/MOLAorg/mp2p_icp/issues/206>`_ from MOLAorg/fix/invalid-points
+  Matchers: skip the local points that are not finite
+* Merge pull request `#204 <https://github.com/MOLAorg/mp2p_icp/issues/204>`_ from MOLAorg/fix/export-uint32-fields
+  Export the uint32 fields of point clouds to TXT, PLY and LAS files
+* Merge branch 'develop' into fix/export-uint32-fields
+* Merge pull request `#205 <https://github.com/MOLAorg/mp2p_icp/issues/205>`_ from MOLAorg/fix/decimate-voxels-several-inputs
+  FilterDecimateVoxels: right output with several inputs
+* Merge remote-tracking branch 'origin/develop' into perf/voxel-average-order
+* Merge pull request `#199 <https://github.com/MOLAorg/mp2p_icp/issues/199>`_ from MOLAorg/fix/filters-output-is-input
+  Filters: end also if the output layer is the input one
+* Merge pull request `#198 <https://github.com/MOLAorg/mp2p_icp/issues/198>`_ from MOLAorg/perf/append-by-field
+  Filters: copy the selected points field by field
+* Merge branch 'develop' into perf/append-by-field
+* Merge pull request `#195 <https://github.com/MOLAorg/mp2p_icp/issues/195>`_ from MOLAorg/perf/deskew-by-stamp
+  FilterDeskew: compute the motion of each point stamp once
+* Merge branch 'develop' into perf/deskew-by-stamp
+* Merge remote-tracking branch 'origin/develop' into perf/append-by-field
+* Merge pull request `#194 <https://github.com/MOLAorg/mp2p_icp/issues/194>`_ from MOLAorg/perf/voxel-numbering
+  Voxel decimation filters: hash each point once
+* Merge branch 'develop' into perf/voxel-numbering
+* Merge remote-tracking branch 'origin/develop' into perf/append-by-field
+* Merge pull request `#196 <https://github.com/MOLAorg/mp2p_icp/issues/196>`_ from MOLAorg/perf/covariance-parallel
+  Registration covariance: the term of each pairing is computed in parallel
+* Merge pull request `#193 <https://github.com/MOLAorg/mp2p_icp/issues/193>`_ from MOLAorg/feat/cells-sparse-ranges
+  Pairings: matchers may stay out of the paired ratio; bounded sigmas in Censi3D
+* Merge pull request `#192 <https://github.com/MOLAorg/mp2p_icp/issues/192>`_ from MOLAorg/feat/cells-gaussian-weight
+  Matcher_VoxelCell: weight of the Gaussian cells, and empty maps
+* Merge pull request `#191 <https://github.com/MOLAorg/mp2p_icp/issues/191>`_ from MOLAorg/fix/deskew-partial-sweep
+  FilterDeskew: size the IMU sample window after the whole sweep; count clouds left without de-skew
+* Merge pull request `#190 <https://github.com/MOLAorg/mp2p_icp/issues/190>`_ from MOLAorg/fix/covariance-singular-hessian
+  covariance(): do not throw when the pairings do not determine the pose
+* Merge remote-tracking branch 'origin/develop' into fix/covariance-singular-hessian
+* Merge pull request `#189 <https://github.com/MOLAorg/mp2p_icp/issues/189>`_ from MOLAorg/feat/thin-cells-by-covariance
+  Matcher_VoxelCell: pair cells fed by few scan lines without elevation information
+* Merge pull request `#186 <https://github.com/MOLAorg/mp2p_icp/issues/186>`_ from MOLAorg/feat/sm2mm-keyframe-places
+  sm2mm: place_id per keyframe and FilterSetPointCloudField; sm-cli partition no longer writes maps
+* Merge pull request `#187 <https://github.com/MOLAorg/mp2p_icp/issues/187>`_ from MOLAorg/fix/python-plugin-tests-abi-skew
+  Python tests: skip the real plugin tests if the plugin was built against another mp2p_icp
+* Contributors: Jose Luis Blanco-Claraco
+
 3.4.0 (2026-12-11)
 ------------------
 * Breaking: remove the gravity (verticality) prior from the ICP solver (GravityPrior.h and its Results/Solver/LogRecord members), and the Birge-ratio balance of the cov2cov block against the prior; v3 LogRecord files with the prior can still be read (`#182 <https://github.com/MOLAorg/mp2p_icp/issues/182>`_, `#183 <https://github.com/MOLAorg/mp2p_icp/issues/183>`_)

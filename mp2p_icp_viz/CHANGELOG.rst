@@ -2,6 +2,16 @@
 Changelog for package mp2p_icp_viz
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Merge remote-tracking branch 'origin/develop' into up203
+* Merge branch 'develop' into fix/count-only-finite-points
+* Merge pull request `#207 <https://github.com/MOLAorg/mp2p_icp/issues/207>`_ from MOLAorg/feat/mm-render-density
+  mm-render: point density projections from the command line
+* Merge pull request `#186 <https://github.com/MOLAorg/mp2p_icp/issues/186>`_ from MOLAorg/feat/sm2mm-keyframe-places
+  sm2mm: place_id per keyframe and FilterSetPointCloudField; sm-cli partition no longer writes maps
+* Contributors: Jose Luis Blanco-Claraco
+
 3.4.0 (2026-12-11)
 ------------------
 
