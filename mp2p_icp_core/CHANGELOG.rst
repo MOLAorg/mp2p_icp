@@ -2,8 +2,8 @@
 Changelog for package mp2p_icp_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+3.5.0 (2026-12-29)
+------------------
 * Merge pull request `#203 <https://github.com/MOLAorg/mp2p_icp/issues/203>`_ from MOLAorg/fix/view-vectors-same-on-all-cpus
   Generator: view vectors are the same on any processor
 * Merge remote-tracking branch 'origin/perf/voxel-average-order' into up203

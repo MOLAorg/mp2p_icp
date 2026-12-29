@@ -2,8 +2,8 @@
 Changelog for package mp2p_icp_viz
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+3.5.0 (2026-12-29)
+------------------
 * Merge remote-tracking branch 'origin/develop' into up203
 * Merge branch 'develop' into fix/count-only-finite-points
 * Merge pull request `#207 <https://github.com/MOLAorg/mp2p_icp/issues/207>`_ from MOLAorg/feat/mm-render-density
